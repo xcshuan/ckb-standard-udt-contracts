@@ -14,6 +14,8 @@ pub enum Error {
     SysMaxFdsCreated,
     SyscallUnknown,
     InvalidArgs,
+    MaxSupplyRequiresTracking,
+    MaxSupplyExceeded,
     InvalidMetaData,
     MetaMissing,
     MetaNotUnique,
@@ -38,6 +40,8 @@ impl Error {
             Self::SysMaxFdsCreated => 9,
             Self::SyscallUnknown => 10,
             Self::InvalidArgs => 20,
+            Self::MaxSupplyRequiresTracking => 34,
+            Self::MaxSupplyExceeded => 35,
             Self::InvalidMetaData => 30,
             Self::MetaMissing => 40,
             Self::MetaNotUnique => 41,
@@ -57,8 +61,12 @@ impl From<Error> for i8 {
 }
 
 impl From<TypesError> for Error {
-    fn from(_error: TypesError) -> Self {
-        Self::InvalidMetaData
+    fn from(error: TypesError) -> Self {
+        match error {
+            TypesError::MaxSupplyRequiresTracking => Self::MaxSupplyRequiresTracking,
+            TypesError::MaxSupplyExceeded => Self::MaxSupplyExceeded,
+            _ => Self::InvalidMetaData,
+        }
     }
 }
 

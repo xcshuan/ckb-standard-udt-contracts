@@ -64,6 +64,7 @@ pub fn build_sudt_meta_bytes(
     let metadata = SudtMeta {
         config_flags,
         current_supply,
+        max_supply: None,
         decimals: 0,
         name: Vec::new(),
         symbol: Vec::new(),
@@ -86,6 +87,7 @@ pub fn build_xudt_meta_bytes(
     let metadata = XudtMeta {
         config_flags,
         current_supply,
+        max_supply: None,
         decimals: 0,
         name: Vec::new(),
         symbol: Vec::new(),

@@ -57,3 +57,15 @@ fn validate_supply(config_flags: u8, current_supply: u128) -> Result<(), Error> 
     }
     Ok(())
 }
+
+pub(crate) fn validate_max_supply(flags: u8, supply: u128, max: Option<u128>) -> Result<(), Error> {
+    if let Some(limit) = max {
+        if !is_supply_tracked(flags) {
+            return Err(Error::MaxSupplyRequiresTracking);
+        }
+        if supply > limit {
+            return Err(Error::MaxSupplyExceeded);
+        }
+    }
+    Ok(())
+}

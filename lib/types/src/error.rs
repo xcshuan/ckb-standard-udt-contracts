@@ -6,6 +6,8 @@ pub enum Error {
     InvalidScriptHash,
     InvalidConfigFlags,
     InvalidSupply,
+    MaxSupplyRequiresTracking,
+    MaxSupplyExceeded,
     ExtensionsTooMany,
     ExtensionsNotSorted,
     ExtensionsDuplicated,

@@ -183,11 +183,12 @@ The Rust-facing parsed types live under `lib/types/src/metadata`.
 - `uri`;
 - `extra_data`;
 - `mint_authority`;
-- `metadata_authority`.
+- `metadata_authority`;
+- `max_supply` (optional, last field).
 
 ### xUDT Metadata Fields
 
-`XudtMeta` contains all sUDT metadata fields plus:
+`XudtMeta` contains all sUDT metadata fields plus, before the final `max_supply`:
 
 - `access_authority`;
 - `extensions`.
@@ -301,6 +302,13 @@ Supply tracking is optional and fixed at token creation time.
   be zero.
 - Tracked supply: `CONFIG_SUPPLY_TRACKED` is set and `current_supply` must match
   the token delta validated in the transaction.
+
+Both tables end in `max_supply: Uint128Opt`. Only tracked assets may set a cap.
+The cap is immutable, including its presence. It bounds initial and subsequent
+`current_supply` in base units. Zero forbids issuance. An empty option means
+uncapped. Protocol burns restore headroom, holder destruction does not.
+Select codecs by deployment: the new strict tables reject old 9/11-field data.
+Existing assets keep their original scripts and codec.
 
 For tracked supply:
 

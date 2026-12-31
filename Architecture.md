@@ -143,6 +143,7 @@ The canonical parsed metadata structs live in `lib/types`.
 
 - config flags;
 - current supply;
+- optional maximum supply (last wire field in both tables);
 - display metadata fields;
 - mint authority;
 - metadata authority.
@@ -234,6 +235,11 @@ protocol burn. If no metadata input cell is consumed, the negative delta is user
 destruction.
 
 The metadata type script sees metadata cells and validates `current_supply`.
+
+The shared codec rejects untracked caps (34) and current supply above the
+cap (35), including on initial issuance. Both metadata scripts reject a
+change to the optional cap (36) even with mint authority. A valid cap does
+not replace the independent delta and authorization checks.
 
 For tracked supply updates, both sides must agree:
 

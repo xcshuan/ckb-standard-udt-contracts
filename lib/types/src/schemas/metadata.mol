@@ -1,6 +1,7 @@
 import blockchain;
 
 array Uint128 [byte; 16];
+option Uint128Opt (Uint128);
 
 table Authority {
     authority_type: byte,
@@ -27,6 +28,7 @@ table SudtMeta {
     extra_data: Bytes,
     mint_authority: AuthorityOpt,
     metadata_authority: AuthorityOpt,
+    max_supply: Uint128Opt,
 }
 
 table XudtMeta {
@@ -41,6 +43,7 @@ table XudtMeta {
     metadata_authority: AuthorityOpt,
     access_authority: AuthorityOpt,
     extensions: ExtensionVec,
+    max_supply: Uint128Opt,
 }
 
 struct AccessListRange {

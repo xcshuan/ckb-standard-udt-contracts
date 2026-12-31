@@ -16,6 +16,7 @@ pub(super) fn sudt_meta_data(
         SudtMeta {
             config_flags,
             current_supply,
+            max_supply: None,
             decimals: 0,
             name,
             symbol: Vec::new(),

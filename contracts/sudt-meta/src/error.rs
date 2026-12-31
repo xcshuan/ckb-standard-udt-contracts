@@ -16,6 +16,9 @@ pub enum Error {
     SyscallUnknown,
     InvalidArgs,
     DuplicateMetaCell,
+    MaxSupplyRequiresTracking,
+    MaxSupplyExceeded,
+    ImmutableMaxSupply,
     InvalidMetaData,
     InvalidSupply,
     ImmutableSupplyMode,
@@ -39,6 +42,9 @@ impl Error {
             Self::SyscallUnknown => 11,
             Self::InvalidArgs => 20,
             Self::DuplicateMetaCell => 21,
+            Self::MaxSupplyRequiresTracking => 34,
+            Self::MaxSupplyExceeded => 35,
+            Self::ImmutableMaxSupply => 36,
             Self::InvalidMetaData => 30,
             Self::InvalidSupply => 31,
             Self::ImmutableSupplyMode => 32,
@@ -57,6 +63,8 @@ impl From<Error> for i8 {
 impl From<TypesError> for Error {
     fn from(error: TypesError) -> Self {
         match error {
+            TypesError::MaxSupplyRequiresTracking => Self::MaxSupplyRequiresTracking,
+            TypesError::MaxSupplyExceeded => Self::MaxSupplyExceeded,
             TypesError::InvalidSupply => Self::InvalidSupply,
             _ => Self::InvalidMetaData,
         }

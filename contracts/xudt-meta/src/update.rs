@@ -22,6 +22,10 @@ pub fn validate_update(
         return Err(Error::ImmutableSupplyMode);
     }
 
+    if input.max_supply != output.max_supply {
+        return Err(Error::ImmutableMaxSupply);
+    }
+
     if !is_supply_tracked(output.config_flags) && output.current_supply != 0 {
         return Err(Error::InvalidSupply);
     }

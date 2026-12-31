@@ -23,6 +23,7 @@ fn empty_sudt(config_flags: u8, current_supply: u128) -> SudtMeta {
     SudtMeta {
         config_flags,
         current_supply,
+        max_supply: None,
         decimals: 8,
         name: Vec::new(),
         symbol: Vec::new(),
@@ -37,6 +38,7 @@ fn empty_xudt(config_flags: u8, current_supply: u128) -> XudtMeta {
     XudtMeta {
         config_flags,
         current_supply,
+        max_supply: None,
         decimals: 8,
         name: Vec::new(),
         symbol: Vec::new(),
@@ -352,4 +354,49 @@ fn access_list_rejects_invalid_ranges_and_entries() {
         duplicated.to_bytes(),
         Err(Error::AccessListEntriesDuplicated)
     ));
+}
+
+#[test]
+fn old_deployment_tables_are_not_uncapped_new_metadata() {
+    // Fixed default tables from d6e6da01, before Uint128Opt existed.
+    let sudt = [
+        74, 0, 0, 0, 40, 0, 0, 0, 41, 0, 0, 0, 57, 0, 0, 0, 58, 0, 0, 0, 62, 0, 0, 0, 66, 0, 0, 0,
+        70, 0, 0, 0, 74, 0, 0, 0, 74, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    ];
+    let xudt = [
+        86, 0, 0, 0, 48, 0, 0, 0, 49, 0, 0, 0, 65, 0, 0, 0, 66, 0, 0, 0, 70, 0, 0, 0, 74, 0, 0, 0,
+        78, 0, 0, 0, 82, 0, 0, 0, 82, 0, 0, 0, 82, 0, 0, 0, 82, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 4, 0, 0, 0,
+    ];
+    assert_eq!(SudtMeta::from_slice(&sudt), Err(Error::Molecule));
+    assert_eq!(XudtMeta::from_slice(&xudt), Err(Error::Molecule));
+}
+
+#[test]
+fn max_supply_roundtrips_and_validates_both_tables() {
+    for limit in [None, Some(0), Some(100), Some(u128::MAX)] {
+        let mut s = empty_sudt(CONFIG_SUPPLY_TRACKED, limit.unwrap_or_default());
+        let mut x = empty_xudt(CONFIG_SUPPLY_TRACKED, limit.unwrap_or_default());
+        s.max_supply = limit;
+        x.max_supply = limit;
+        let sb = s.to_bytes().unwrap();
+        let xb = x.to_bytes().unwrap();
+        assert_eq!(SudtMeta::from_slice(&sb).unwrap(), s);
+        assert_eq!(XudtMeta::from_slice(&xb).unwrap(), x);
+        assert_eq!(sb.len(), if limit.is_some() { 94 } else { 78 });
+        assert_eq!(xb.len(), if limit.is_some() { 106 } else { 90 });
+    }
+    let mut s = empty_sudt(0, 0);
+    let mut x = empty_xudt(0, 0);
+    s.max_supply = Some(0);
+    x.max_supply = Some(0);
+    assert_eq!(s.to_bytes(), Err(Error::MaxSupplyRequiresTracking));
+    assert_eq!(x.to_bytes(), Err(Error::MaxSupplyRequiresTracking));
+    s.config_flags = CONFIG_SUPPLY_TRACKED;
+    x.config_flags = CONFIG_SUPPLY_TRACKED;
+    s.current_supply = 1;
+    x.current_supply = 1;
+    assert_eq!(s.to_bytes(), Err(Error::MaxSupplyExceeded));
+    assert_eq!(x.to_bytes(), Err(Error::MaxSupplyExceeded));
 }

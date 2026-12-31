@@ -8,8 +8,9 @@ use super::{
     authority::{pack_authority_opt, unpack_authority_opt, Authority},
     codec::{pack_bytes, pack_u128, unpack_limited_bytes, unpack_u128, validate_metadata_sizes},
     config::{
-        validate_sudt_config, validate_xudt_config, MAX_METADATA_EXTRA_DATA_BYTES,
-        MAX_METADATA_NAME_BYTES, MAX_METADATA_SYMBOL_BYTES, MAX_METADATA_URI_BYTES,
+        validate_max_supply, validate_sudt_config, validate_xudt_config,
+        MAX_METADATA_EXTRA_DATA_BYTES, MAX_METADATA_NAME_BYTES, MAX_METADATA_SYMBOL_BYTES,
+        MAX_METADATA_URI_BYTES,
     },
     extension::{pack_extension_vec, unpack_extension_vec, validate_extensions, Extension},
 };
@@ -18,6 +19,7 @@ use super::{
 pub struct SudtMeta {
     pub config_flags: u8,
     pub current_supply: u128,
+    pub max_supply: Option<u128>,
     pub decimals: u8,
     pub name: Vec<u8>,
     pub symbol: Vec<u8>,
@@ -31,6 +33,7 @@ pub struct SudtMeta {
 pub struct XudtMeta {
     pub config_flags: u8,
     pub current_supply: u128,
+    pub max_supply: Option<u128>,
     pub decimals: u8,
     pub name: Vec<u8>,
     pub symbol: Vec<u8>,
@@ -49,10 +52,16 @@ impl SudtMeta {
 
     pub fn to_molecule(&self) -> Result<generated::metadata::SudtMeta, Error> {
         validate_sudt_config(self.config_flags, self.current_supply)?;
+        validate_max_supply(self.config_flags, self.current_supply, self.max_supply)?;
         validate_metadata_sizes(&self.name, &self.symbol, &self.uri, &self.extra_data)?;
         Ok(generated::metadata::SudtMeta::new_builder()
             .config_flags(self.config_flags.into())
             .current_supply(pack_u128(self.current_supply))
+            .max_supply(
+                generated::metadata::Uint128Opt::new_builder()
+                    .set(self.max_supply.map(pack_u128))
+                    .build(),
+            )
             .decimals(self.decimals.into())
             .name(pack_bytes(&self.name))
             .symbol(pack_bytes(&self.symbol))
@@ -76,6 +85,7 @@ impl TryFrom<&[u8]> for SudtMeta {
         let meta = Self {
             config_flags: raw.config_flags().into(),
             current_supply: unpack_u128(raw.current_supply()),
+            max_supply: raw.max_supply().to_opt().map(unpack_u128),
             decimals: raw.decimals().into(),
             name: unpack_limited_bytes(raw.name(), MAX_METADATA_NAME_BYTES)?,
             symbol: unpack_limited_bytes(raw.symbol(), MAX_METADATA_SYMBOL_BYTES)?,
@@ -85,6 +95,7 @@ impl TryFrom<&[u8]> for SudtMeta {
             metadata_authority: unpack_authority_opt(raw.metadata_authority())?,
         };
         validate_sudt_config(meta.config_flags, meta.current_supply)?;
+        validate_max_supply(meta.config_flags, meta.current_supply, meta.max_supply)?;
         Ok(meta)
     }
 }
@@ -96,11 +107,17 @@ impl XudtMeta {
 
     pub fn to_molecule(&self) -> Result<generated::metadata::XudtMeta, Error> {
         validate_xudt_config(self.config_flags, self.current_supply)?;
+        validate_max_supply(self.config_flags, self.current_supply, self.max_supply)?;
         validate_metadata_sizes(&self.name, &self.symbol, &self.uri, &self.extra_data)?;
         validate_extensions(&self.extensions)?;
         Ok(generated::metadata::XudtMeta::new_builder()
             .config_flags(self.config_flags.into())
             .current_supply(pack_u128(self.current_supply))
+            .max_supply(
+                generated::metadata::Uint128Opt::new_builder()
+                    .set(self.max_supply.map(pack_u128))
+                    .build(),
+            )
             .decimals(self.decimals.into())
             .name(pack_bytes(&self.name))
             .symbol(pack_bytes(&self.symbol))
@@ -126,6 +143,7 @@ impl TryFrom<&[u8]> for XudtMeta {
         let meta = Self {
             config_flags: raw.config_flags().into(),
             current_supply: unpack_u128(raw.current_supply()),
+            max_supply: raw.max_supply().to_opt().map(unpack_u128),
             decimals: raw.decimals().into(),
             name: unpack_limited_bytes(raw.name(), MAX_METADATA_NAME_BYTES)?,
             symbol: unpack_limited_bytes(raw.symbol(), MAX_METADATA_SYMBOL_BYTES)?,
@@ -137,6 +155,7 @@ impl TryFrom<&[u8]> for XudtMeta {
             extensions: unpack_extension_vec(raw.extensions())?,
         };
         validate_xudt_config(meta.config_flags, meta.current_supply)?;
+        validate_max_supply(meta.config_flags, meta.current_supply, meta.max_supply)?;
         Ok(meta)
     }
 }

@@ -18,6 +18,8 @@ pub enum Error {
     AmountOverflow,
     SupplyOverflow,
     SupplyUnderflow,
+    MaxSupplyRequiresTracking,
+    MaxSupplyExceeded,
     InvalidMetaData,
     MetaMissing,
     MetaNotUnique,
@@ -47,6 +49,8 @@ impl Error {
             Self::AmountOverflow => 31,
             Self::SupplyOverflow => 32,
             Self::SupplyUnderflow => 33,
+            Self::MaxSupplyRequiresTracking => 34,
+            Self::MaxSupplyExceeded => 35,
             Self::InvalidMetaData => 40,
             Self::MetaMissing => 41,
             Self::MetaNotUnique => 42,
@@ -67,8 +71,12 @@ impl From<Error> for i8 {
 }
 
 impl From<TypesError> for Error {
-    fn from(_error: TypesError) -> Self {
-        Self::InvalidMetaData
+    fn from(error: TypesError) -> Self {
+        match error {
+            TypesError::MaxSupplyRequiresTracking => Self::MaxSupplyRequiresTracking,
+            TypesError::MaxSupplyExceeded => Self::MaxSupplyExceeded,
+            _ => Self::InvalidMetaData,
+        }
     }
 }
 

@@ -432,5 +432,6 @@ fn xudt_meta_destroy_rejects_access_list_outputs() {
         },
     );
 
-    expect_tx_fail_with_code(&case.context, &case.tx, "error code 61");
+    // Both xudt-meta (60) and access-list (61) reject leftover shards.
+    expect_tx_fail_with_any_code(&case.context, &case.tx, &["error code 60", "error code 61"]);
 }
