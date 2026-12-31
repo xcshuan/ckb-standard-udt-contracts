@@ -14,8 +14,8 @@ fn xudt_meta_access_update_with_plugin_authority(plugin_name: &str, spawn: bool)
         };
         let access_list = access_list_script(context, meta.script_hash);
         (
-            governed_meta(0, authority.clone()),
-            governed_meta(
+            access_meta(0, authority.clone()),
+            access_meta(
                 CONFIG_ACCESS_ENABLED | CONFIG_ACCESS_WHITELIST | CONFIG_PAUSED,
                 authority,
             ),
@@ -80,7 +80,7 @@ fn xudt_meta_mint_authority_cannot_bypass_broken_access_authority() {
         )
     });
 
-    expect_tx_fail_with_code(&case.context, &case.tx, "error code 50");
+    expect_tx_fail_with_code(&case.context, &case.tx, "error code 51");
 }
 
 #[test]

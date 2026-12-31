@@ -1,5 +1,6 @@
 use ckb_std::{ckb_constants::Source, error::SysError, high_level::load_cell_type};
 use standard_udt_script_utils::{
+    authority::AuthorityVerifier,
     error::ScriptError,
     token::{matches_bound_type_script, sum_token_amount},
 };
@@ -20,13 +21,17 @@ pub fn validate_create(output_meta: &XudtMeta, meta_type_hash: &[u8; 32]) -> Res
         return Err(Error::InvalidSupply);
     }
 
-    // A paused asset or a live list needs an administrator to recover.
-    if output_meta.admin_authority.is_none()
-        && (paused(output_meta.config_flags)
-            || access_enabled(output_meta.config_flags)
-            || output_meta.access_authority.is_some())
-    {
+    // Preserve the creation policy for assets with no role recovery.
+    if output_meta.admin_authority.is_none() && output_meta.access_authority.is_some() {
         return Err(Error::AuthorityMissing);
+    }
+
+    // At creation only the output roles exist. Starting paused or with an
+    // active list is itself an access operation.
+    if paused(output_meta.config_flags) || access_enabled(output_meta.config_flags) {
+        AuthorityVerifier::new()
+            .require(output_meta.access_authority.as_ref())
+            .map_err(Error::from_authority)?;
     }
 
     if access_enabled(output_meta.config_flags)

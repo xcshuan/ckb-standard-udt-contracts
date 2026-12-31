@@ -154,7 +154,7 @@ It validates:
 - same-contiguous-coverage consistency for partial updates;
 - full-domain requirements for AccessList creation, mode replacement, and
   active-mode destruction;
-- admin for mode transitions and access for same-mode updates.
+- access for all live list operations, admin only for metadata reclamation.
 
 The token and metadata scripts use AccessList cells, but they do not own the
 linked-list/shard invariants. Those invariants belong to the `access-list` type
@@ -177,28 +177,13 @@ range, sorted, and unique.
 Metadata is encoded with Molecule schemas under `lib/types/src/schemas`.
 The Rust-facing parsed types live under `lib/types/src/metadata`.
 
-### sUDT Metadata Fields
+### Metadata wire order
 
-`SudtMeta` contains:
-
-- `config_flags`;
-- `current_supply`;
-- `decimals`;
-- `name`;
-- `symbol`;
-- `uri`;
-- `extra_data`;
-- `mint_authority`;
-- `metadata_authority`;
-- `max_supply` (optional);
-- `admin_authority` (optional, last field).
-
-### xUDT Metadata Fields
-
-`XudtMeta` contains all sUDT metadata fields plus, before `max_supply`:
-
-- `access_authority`;
-- `extensions`.
+Both tables start with `config_flags`, `decimals`, `current_supply`,
+`max_supply`, `admin_authority`, `mint_authority` and `metadata_authority`.
+xUDT adds `access_authority` and `extensions` next. Both end with
+`name`, `symbol`, `uri` and `extra_data`. This is a breaking change
+even for deployments with the same field count.
 
 ### Size Limits
 
@@ -314,11 +299,11 @@ Choose `decimals` at creation. Both metadata scripts reject any later change
 with error 37, even during an authorized mint or metadata edit. Keep this
 field read-only in update forms and preserve the original byte in every update.
 
-Both tables end in `max_supply: Uint128Opt` followed by `admin_authority: AuthorityOpt`. Only tracked assets may set a cap.
+The optional cap follows current supply. Only tracked assets may set a cap.
 The cap is immutable, including its presence. It bounds initial and subsequent
 `current_supply` in base units. Zero forbids issuance. An empty option means
 uncapped. Protocol burns restore headroom, holder destruction does not.
-Select codecs by deployment. Strict tables reject old 9/11 and 10/12-field data.
+Select codecs by deployment. The decoder accepts only the current wire order.
 Existing assets keep their original scripts and codec.
 
 For tracked supply:
@@ -399,17 +384,18 @@ the output cannot authorize that transaction. One descriptor can hold multiple r
 
 - `admin_authority` assigns and revokes business roles, rotates the admin,
   approves unchanged metadata spends and reclaims eligible zero-supply metadata.
-  On xUDT it also controls extensions, mode transitions and resumption.
+  On xUDT it also controls extensions and reclaims shards with the metadata.
 - `mint_authority` authorizes subsequent mint and tracked protocol burn.
 - `metadata_authority` edits name, symbol, URI and extra data.
-- `access_authority` edits and reshapes active lists without changing mode.
-  Either access or admin can pause xUDT.
+- `access_authority` enables, disables and switches lists, maintains entries,
+  splits and merges shards, pauses and resumes xUDT. Admin cannot substitute.
 
 A handover needs the outgoing admin alone. A configured admin cannot be
 cleared (53). Omitting admin at creation fixes the roles and prevents
 metadata reclamation. In that case xUDT requires no access authority, no
-active list and no pause at creation. Creating an active list uses the
-output admin for the AccessList check. See [role rules](docs/authority-design.md).
+active list and no pause at creation. Starting paused or with an active list
+requires the output access authority. After creation a change of Access and
+a change of mode or pause state together need both input roles. See [role rules](docs/authority-design.md).
 
 Contracts use the shared `AuthorityVerifier` from `lib/script-utils` to perform
 authority checks. A validation path reuses one verifier so repeated authority

@@ -12,8 +12,7 @@ use standard_udt_types::metadata::Authority;
 pub struct MetaContext {
     pub input_config_flags: Option<u8>,
     pub output_config_flags: Option<u8>,
-    pub admin_authority: Option<Authority>,
-    pub access_authority: Option<Authority>,
+    pub required_authority: Option<Authority>,
 }
 
 pub fn load_meta_type_hash_arg() -> Result<[u8; 32], Error> {
@@ -47,7 +46,12 @@ pub fn load_meta_context(meta_type_hash: &[u8; 32]) -> Result<MetaContext, Error
             .as_ref()
             .or(cell_dep.as_ref())
             .map(|meta| meta.config_flags),
-        admin_authority: authority_meta.admin_authority.clone(),
-        access_authority: authority_meta.access_authority.clone(),
+        // Destroying the Meta reclaims the list as part of the admin operation.
+        // Disabling a list keeps the Meta output and must use Access.
+        required_authority: if input.is_some() && output.is_none() {
+            authority_meta.admin_authority.clone()
+        } else {
+            authority_meta.access_authority.clone()
+        },
     })
 }

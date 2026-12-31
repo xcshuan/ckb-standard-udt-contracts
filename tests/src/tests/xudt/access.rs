@@ -4,8 +4,8 @@ impl XudtFixture {
     fn live_access_meta_dep(&mut self, flags: u8) -> CellInput {
         let role = Some(input_lock_authority(self.lock.script_hash));
         let data = crate::test_helpers::with_xudt_admin(
-            xudt_meta_data_with_authorities(flags, 0, None, None, role.clone(), vec![]),
-            role,
+            xudt_meta_data_with_authorities(flags, 0, None, None, role, vec![]),
+            Some(input_lock_authority([77; 32])),
         );
         let point = create_typed_cell(
             &mut self.context,
@@ -316,7 +316,7 @@ fn xudt_whitelist_ignores_non_data2_access_list_shards() {
 #[test]
 fn xudt_whitelist_rejects_input_access_list_as_transfer_proof() {
     let mut fixture = XudtFixture::new();
-    let meta_dep = fixture.live_meta_dep(CONFIG_ACCESS_ENABLED | CONFIG_ACCESS_WHITELIST, 0, true);
+    let meta_dep = fixture.live_access_meta_dep(CONFIG_ACCESS_ENABLED | CONFIG_ACCESS_WHITELIST);
     let udt_input = fixture.live_udt_input(100);
     let access_input =
         fixture.live_access_list_input(full_domain_shard(vec![fixture.lock.script_hash]));

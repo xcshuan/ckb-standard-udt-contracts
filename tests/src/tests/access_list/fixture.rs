@@ -178,7 +178,7 @@ pub(super) fn access_list_transition_tx(
         100_000_000_000,
         crate::test_helpers::with_xudt_admin(
             xudt_meta_data(input_config_flags, &authority),
-            Some(input_lock_authority(authority.script_hash)),
+            Some(input_lock_authority(cell_lock.script_hash)),
         ),
     );
     let mut builder = TransactionBuilder::default()
@@ -195,7 +195,7 @@ pub(super) fn access_list_transition_tx(
         .output_data(
             crate::test_helpers::with_xudt_admin(
                 xudt_meta_data(output_config_flags, &authority),
-                Some(input_lock_authority(authority.script_hash)),
+                Some(input_lock_authority(cell_lock.script_hash)),
             )
             .pack(),
         )

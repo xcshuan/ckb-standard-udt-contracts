@@ -7,21 +7,31 @@ pub(super) fn with_config_flags(data: Bytes, config_flags: u8) -> Bytes {
     Bytes::from(data)
 }
 
+const NAME_INDEX: usize = 9;
+
 pub(super) fn malformed_name_meta_data() -> Bytes {
     let name = 1u32.to_le_bytes().to_vec();
-    replace_xudt_meta_table_field(xudt_meta_data(0, 0, None, None, None, Vec::new()), 3, &name)
+    replace_xudt_meta_table_field(
+        xudt_meta_data(0, 0, None, None, None, Vec::new()),
+        NAME_INDEX,
+        &name,
+    )
 }
 
 pub(super) fn oversized_name_meta_data() -> Bytes {
     let mut name = 1025u32.to_le_bytes().to_vec();
     name.extend_from_slice(&vec![0u8; 1025]);
-    replace_xudt_meta_table_field(xudt_meta_data(0, 0, None, None, None, Vec::new()), 3, &name)
+    replace_xudt_meta_table_field(
+        xudt_meta_data(0, 0, None, None, None, Vec::new()),
+        NAME_INDEX,
+        &name,
+    )
 }
 
 pub(super) fn with_name(data: Bytes, name: &[u8]) -> Bytes {
     let mut field = (name.len() as u32).to_le_bytes().to_vec();
     field.extend_from_slice(name);
-    replace_xudt_meta_table_field(data, 3, &field)
+    replace_xudt_meta_table_field(data, NAME_INDEX, &field)
 }
 
 pub(super) fn replace_xudt_meta_table_field(
@@ -141,7 +151,7 @@ pub(super) fn create_meta_tx_with_access_outputs(
     config_flags: u8,
     include_full_access_list: bool,
 ) -> UpdateCase {
-    create_meta_with_roles(config_flags, include_full_access_list, true, false)
+    create_meta_with_roles(config_flags, include_full_access_list, true, true)
 }
 pub(super) fn create_meta_with_roles(
     config_flags: u8,
@@ -335,8 +345,8 @@ pub(super) fn access_mode_transition_tx(
         }
 
         (
-            governed_meta(input_flags, authority.clone()),
-            governed_meta(output_flags, authority),
+            access_meta(input_flags, authority.clone()),
+            access_meta(output_flags, authority),
             extra_cells,
         )
     })
@@ -684,6 +694,13 @@ pub(super) enum ExtraCell {
     CellDep {
         previous_output: ckb_testtool::ckb_types::packed::OutPoint,
     },
+}
+
+pub(super) fn access_meta(flags: u8, access: Authority) -> Bytes {
+    crate::test_helpers::with_xudt_admin(
+        xudt_meta_data(flags, 0, None, None, Some(access), vec![]),
+        Some(input_lock_authority([77; 32])),
+    )
 }
 
 pub(super) fn governed_meta(flags: u8, admin: Authority) -> Bytes {

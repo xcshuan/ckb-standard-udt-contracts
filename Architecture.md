@@ -139,20 +139,12 @@ compile that allowance out.
 
 The canonical parsed metadata structs live in `lib/types`.
 
-`SudtMeta` contains:
-
-- config flags;
-- current supply;
-- optional maximum supply (penultimate wire field in both tables);
-- optional admin authority (last wire field in both tables);
-- display metadata fields;
-- mint authority;
-- metadata authority.
-
-`XudtMeta` extends this with:
-
-- access authority;
-- extension list.
+Both tables use a shared prefix in wire order. Config flags and decimals
+occupy one byte each, followed by current supply, optional maximum supply,
+admin, mint and metadata authorities. XUDT adds access authority and
+extensions. Name, symbol, URI and extra data come last in both tables.
+The fixed-width prefix keeps current supply independent of variable-length
+fields. Reordering fields alone does not reduce the serialized size.
 
 The type layer validates shape-level constraints:
 
@@ -444,7 +436,7 @@ Contracts decide when an authority is required.
 Authority checks are performed through the shared `AuthorityVerifier`. A
 contract builds one verifier for a validation path and asks it for the
 authorities required by the fields that changed. The verifier caches repeated
-checks, so a pause or multi-field update does not re-scan or re-execute the
+checks, so a multi-field update does not re-scan or re-execute the
 same authority descriptor unnecessarily.
 
 Each changed field is checked against the input roles. A role assigned in
@@ -452,17 +444,18 @@ the output cannot authorize that transaction. One descriptor can hold multiple r
 
 - `admin_authority` assigns and revokes business roles, rotates the admin,
   approves unchanged metadata spends and reclaims eligible zero-supply metadata.
-  On xUDT it also controls extensions, mode transitions and resumption.
+  On xUDT it also controls extensions and reclaims shards with the metadata.
 - `mint_authority` authorizes subsequent mint and tracked protocol burn.
 - `metadata_authority` edits name, symbol, URI and extra data.
-- `access_authority` edits and reshapes active lists without changing mode.
-  Either access or admin can pause xUDT.
+- `access_authority` enables, disables and switches lists, maintains entries,
+  splits and merges shards, pauses and resumes xUDT. Admin cannot substitute.
 
 A handover needs the outgoing admin alone. A configured admin cannot be
 cleared (53). Omitting admin at creation fixes the roles and prevents
 metadata reclamation. In that case xUDT requires no access authority, no
-active list and no pause at creation. Creating an active list uses the
-output admin for the AccessList check. See [role rules](docs/authority-design.md).
+active list and no pause at creation. Starting paused or with an active list
+requires the output access authority. After creation a change of Access and
+a change of mode or pause state together need both input roles. See [role rules](docs/authority-design.md).
 
 ## Extension Architecture
 

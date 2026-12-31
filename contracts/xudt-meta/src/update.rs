@@ -4,7 +4,7 @@ use crate::{
     state::{
         access_enabled, has_bound_access_list_outputs, has_bound_xudt_cells,
         has_bound_xudt_outputs, has_full_domain_access_list_inputs,
-        has_full_domain_access_list_outputs, is_supply_tracked, paused, whitelist_mode,
+        has_full_domain_access_list_outputs, is_supply_tracked, whitelist_mode,
     },
 };
 use standard_udt_script_utils::{
@@ -49,25 +49,18 @@ pub fn validate_update(
         || input.mint_authority != output.mint_authority
         || input.metadata_authority != output.metadata_authority
         || input.access_authority != output.access_authority;
-    let mode_changed = access_enabled(input.config_flags) != access_enabled(output.config_flags)
-        || whitelist_mode(input.config_flags) != whitelist_mode(output.config_flags);
-    let resume = paused(input.config_flags) && !paused(output.config_flags);
-    if roles_changed
-        || mode_changed
-        || resume
-        || input.extensions != output.extensions
-        || input == output
-    {
+    if roles_changed || input.extensions != output.extensions || input == output {
         verifier
             .require(input.admin_authority.as_ref())
-            .map_err(map_script_error)?;
-    } else if !paused(input.config_flags) && paused(output.config_flags) {
+            .map_err(Error::from_authority)?;
+    }
+
+    // Tracking is immutable. Every other allowed flag controls access.
+    // Check independently of role changes, including a simultaneous handover.
+    if input.config_flags != output.config_flags {
         verifier
-            .require_any(&[
-                input.admin_authority.as_ref(),
-                input.access_authority.as_ref(),
-            ])
-            .map_err(map_script_error)?;
+            .require(input.access_authority.as_ref())
+            .map_err(Error::from_authority)?;
     }
 
     if input.name != output.name
@@ -77,13 +70,13 @@ pub fn validate_update(
     {
         verifier
             .require(input.metadata_authority.as_ref())
-            .map_err(map_script_error)?;
+            .map_err(Error::from_authority)?;
     }
 
     if input.current_supply != output.current_supply {
         verifier
             .require(input.mint_authority.as_ref())
-            .map_err(map_script_error)?;
+            .map_err(Error::from_authority)?;
     }
 
     validate_access_mode_transition(input.config_flags, output.config_flags, meta_type_hash)?;
@@ -113,7 +106,7 @@ pub fn validate_destroy(input: &XudtMeta, meta_type_hash: &[u8; 32]) -> Result<(
     let mut verifier = AuthorityVerifier::new();
     verifier
         .require(input.admin_authority.as_ref())
-        .map_err(map_script_error)
+        .map_err(Error::from_authority)
 }
 
 fn validate_supply_delta(
@@ -187,18 +180,6 @@ fn validate_access_mode_transition(
     }
 
     Ok(())
-}
-
-fn map_script_error(error: ScriptError) -> Error {
-    match error {
-        ScriptError::AuthorityMissing => Error::AuthorityMissing,
-        ScriptError::AuthorityFailed | ScriptError::UnsupportedAuthorityLocation => {
-            Error::AuthorityFailed
-        }
-        ScriptError::InvalidAuthority => Error::InvalidMetaData,
-        ScriptError::SyscallUnknown => Error::SyscallUnknown,
-        _ => Error::SyscallUnknown,
-    }
 }
 
 fn supply_mode_changed(input_flags: u8, output_flags: u8) -> bool {

@@ -27,8 +27,23 @@ fn global(from: u8, to: Option<u8>, inputs: &[Bytes], outputs: &[Bytes]) -> Acce
     let access = access_list_script(&mut context, meta.script_hash);
     let data = |flags| {
         crate::test_helpers::with_xudt_admin(
-            build_xudt_meta_data(flags, 0, None, None, None, vec![]),
-            Some(input_lock_authority(lock.script_hash)),
+            build_xudt_meta_data(
+                flags,
+                0,
+                None,
+                None,
+                Some(input_lock_authority(if to.is_some() {
+                    lock.script_hash
+                } else {
+                    [43; 32]
+                })),
+                vec![],
+            ),
+            Some(input_lock_authority(if to.is_none() {
+                lock.script_hash
+            } else {
+                [43; 32]
+            })),
         )
     };
     let capacity = 100_000_000_000;

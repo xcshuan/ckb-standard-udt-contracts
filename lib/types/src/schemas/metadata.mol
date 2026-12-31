@@ -20,32 +20,32 @@ vector ExtensionVec <Extension>;
 
 table SudtMeta {
     config_flags: byte,
-    current_supply: Uint128,
     decimals: byte,
+    current_supply: Uint128,
+    max_supply: Uint128Opt,
+    admin_authority: AuthorityOpt,
+    mint_authority: AuthorityOpt,
+    metadata_authority: AuthorityOpt,
     name: Bytes,
     symbol: Bytes,
     uri: Bytes,
     extra_data: Bytes,
-    mint_authority: AuthorityOpt,
-    metadata_authority: AuthorityOpt,
-    max_supply: Uint128Opt,
-    admin_authority: AuthorityOpt,
 }
 
 table XudtMeta {
     config_flags: byte,
-    current_supply: Uint128,
     decimals: byte,
-    name: Bytes,
-    symbol: Bytes,
-    uri: Bytes,
-    extra_data: Bytes,
+    current_supply: Uint128,
+    max_supply: Uint128Opt,
+    admin_authority: AuthorityOpt,
     mint_authority: AuthorityOpt,
     metadata_authority: AuthorityOpt,
     access_authority: AuthorityOpt,
     extensions: ExtensionVec,
-    max_supply: Uint128Opt,
-    admin_authority: AuthorityOpt,
+    name: Bytes,
+    symbol: Bytes,
+    uri: Bytes,
+    extra_data: Bytes,
 }
 
 struct AccessListRange {

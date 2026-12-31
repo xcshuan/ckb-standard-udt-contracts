@@ -18,33 +18,33 @@ use super::{
 #[derive(Clone, Debug, PartialEq)]
 pub struct SudtMeta {
     pub config_flags: u8,
+    pub decimals: u8,
     pub current_supply: u128,
     pub max_supply: Option<u128>,
-    pub decimals: u8,
+    pub admin_authority: Option<Authority>,
+    pub mint_authority: Option<Authority>,
+    pub metadata_authority: Option<Authority>,
     pub name: Vec<u8>,
     pub symbol: Vec<u8>,
     pub uri: Vec<u8>,
     pub extra_data: Vec<u8>,
-    pub admin_authority: Option<Authority>,
-    pub mint_authority: Option<Authority>,
-    pub metadata_authority: Option<Authority>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct XudtMeta {
     pub config_flags: u8,
+    pub decimals: u8,
     pub current_supply: u128,
     pub max_supply: Option<u128>,
-    pub decimals: u8,
-    pub name: Vec<u8>,
-    pub symbol: Vec<u8>,
-    pub uri: Vec<u8>,
-    pub extra_data: Vec<u8>,
     pub admin_authority: Option<Authority>,
     pub mint_authority: Option<Authority>,
     pub metadata_authority: Option<Authority>,
     pub access_authority: Option<Authority>,
     pub extensions: Vec<Extension>,
+    pub name: Vec<u8>,
+    pub symbol: Vec<u8>,
+    pub uri: Vec<u8>,
+    pub extra_data: Vec<u8>,
 }
 
 impl SudtMeta {
@@ -58,20 +58,20 @@ impl SudtMeta {
         validate_metadata_sizes(&self.name, &self.symbol, &self.uri, &self.extra_data)?;
         Ok(generated::metadata::SudtMeta::new_builder()
             .config_flags(self.config_flags.into())
+            .decimals(self.decimals.into())
             .current_supply(pack_u128(self.current_supply))
             .max_supply(
                 generated::metadata::Uint128Opt::new_builder()
                     .set(self.max_supply.map(pack_u128))
                     .build(),
             )
-            .decimals(self.decimals.into())
+            .admin_authority(pack_authority_opt(&self.admin_authority)?)
+            .mint_authority(pack_authority_opt(&self.mint_authority)?)
+            .metadata_authority(pack_authority_opt(&self.metadata_authority)?)
             .name(pack_bytes(&self.name))
             .symbol(pack_bytes(&self.symbol))
             .uri(pack_bytes(&self.uri))
             .extra_data(pack_bytes(&self.extra_data))
-            .admin_authority(pack_authority_opt(&self.admin_authority)?)
-            .mint_authority(pack_authority_opt(&self.mint_authority)?)
-            .metadata_authority(pack_authority_opt(&self.metadata_authority)?)
             .build())
     }
 
@@ -87,16 +87,16 @@ impl TryFrom<&[u8]> for SudtMeta {
         let raw = generated::metadata::SudtMeta::from_slice(data)?;
         let meta = Self {
             config_flags: raw.config_flags().into(),
+            decimals: raw.decimals().into(),
             current_supply: unpack_u128(raw.current_supply()),
             max_supply: raw.max_supply().to_opt().map(unpack_u128),
-            decimals: raw.decimals().into(),
+            admin_authority: unpack_authority_opt(raw.admin_authority())?,
+            mint_authority: unpack_authority_opt(raw.mint_authority())?,
+            metadata_authority: unpack_authority_opt(raw.metadata_authority())?,
             name: unpack_limited_bytes(raw.name(), MAX_METADATA_NAME_BYTES)?,
             symbol: unpack_limited_bytes(raw.symbol(), MAX_METADATA_SYMBOL_BYTES)?,
             uri: unpack_limited_bytes(raw.uri(), MAX_METADATA_URI_BYTES)?,
             extra_data: unpack_limited_bytes(raw.extra_data(), MAX_METADATA_EXTRA_DATA_BYTES)?,
-            admin_authority: unpack_authority_opt(raw.admin_authority())?,
-            mint_authority: unpack_authority_opt(raw.mint_authority())?,
-            metadata_authority: unpack_authority_opt(raw.metadata_authority())?,
         };
         validate_sudt_config(meta.config_flags, meta.current_supply)?;
         validate_max_supply(meta.config_flags, meta.current_supply, meta.max_supply)?;
@@ -116,22 +116,22 @@ impl XudtMeta {
         validate_extensions(&self.extensions)?;
         Ok(generated::metadata::XudtMeta::new_builder()
             .config_flags(self.config_flags.into())
+            .decimals(self.decimals.into())
             .current_supply(pack_u128(self.current_supply))
             .max_supply(
                 generated::metadata::Uint128Opt::new_builder()
                     .set(self.max_supply.map(pack_u128))
                     .build(),
             )
-            .decimals(self.decimals.into())
-            .name(pack_bytes(&self.name))
-            .symbol(pack_bytes(&self.symbol))
-            .uri(pack_bytes(&self.uri))
-            .extra_data(pack_bytes(&self.extra_data))
             .admin_authority(pack_authority_opt(&self.admin_authority)?)
             .mint_authority(pack_authority_opt(&self.mint_authority)?)
             .metadata_authority(pack_authority_opt(&self.metadata_authority)?)
             .access_authority(pack_authority_opt(&self.access_authority)?)
             .extensions(pack_extension_vec(&self.extensions)?)
+            .name(pack_bytes(&self.name))
+            .symbol(pack_bytes(&self.symbol))
+            .uri(pack_bytes(&self.uri))
+            .extra_data(pack_bytes(&self.extra_data))
             .build())
     }
 
@@ -147,18 +147,18 @@ impl TryFrom<&[u8]> for XudtMeta {
         let raw = generated::metadata::XudtMeta::from_slice(data)?;
         let meta = Self {
             config_flags: raw.config_flags().into(),
+            decimals: raw.decimals().into(),
             current_supply: unpack_u128(raw.current_supply()),
             max_supply: raw.max_supply().to_opt().map(unpack_u128),
-            decimals: raw.decimals().into(),
-            name: unpack_limited_bytes(raw.name(), MAX_METADATA_NAME_BYTES)?,
-            symbol: unpack_limited_bytes(raw.symbol(), MAX_METADATA_SYMBOL_BYTES)?,
-            uri: unpack_limited_bytes(raw.uri(), MAX_METADATA_URI_BYTES)?,
-            extra_data: unpack_limited_bytes(raw.extra_data(), MAX_METADATA_EXTRA_DATA_BYTES)?,
             admin_authority: unpack_authority_opt(raw.admin_authority())?,
             mint_authority: unpack_authority_opt(raw.mint_authority())?,
             metadata_authority: unpack_authority_opt(raw.metadata_authority())?,
             access_authority: unpack_authority_opt(raw.access_authority())?,
             extensions: unpack_extension_vec(raw.extensions())?,
+            name: unpack_limited_bytes(raw.name(), MAX_METADATA_NAME_BYTES)?,
+            symbol: unpack_limited_bytes(raw.symbol(), MAX_METADATA_SYMBOL_BYTES)?,
+            uri: unpack_limited_bytes(raw.uri(), MAX_METADATA_URI_BYTES)?,
+            extra_data: unpack_limited_bytes(raw.extra_data(), MAX_METADATA_EXTRA_DATA_BYTES)?,
         };
         validate_xudt_config(meta.config_flags, meta.current_supply)?;
         validate_max_supply(meta.config_flags, meta.current_supply, meta.max_supply)?;

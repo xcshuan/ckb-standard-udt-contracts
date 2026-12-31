@@ -147,3 +147,27 @@ fn access_list_mode_replace_requires_full_domain_inputs_and_outputs_but_allows_e
     );
     expect_tx_pass(&reverse_replace.context, &reverse_replace.tx);
 }
+
+#[test]
+fn list_transitions_reject_admin_without_access_even_with_full_coverage() {
+    let black = CONFIG_ACCESS_ENABLED;
+    let white = black | CONFIG_ACCESS_WHITELIST;
+    let shards = |flags| {
+        if flags == 0 {
+            vec![]
+        } else {
+            vec![full_domain_shard(vec![])]
+        }
+    };
+    for (before, after) in [
+        (0, black),
+        (black, white),
+        (white, black),
+        (black, 0),
+        (white, white),
+    ] {
+        // The cell lock proves admin, but only an extra input would prove Access.
+        let case = access_list_transition_tx(before, after, false, shards(before), shards(after));
+        expect_tx_fail_with_code(&case.context, &case.tx, "error code 51");
+    }
+}

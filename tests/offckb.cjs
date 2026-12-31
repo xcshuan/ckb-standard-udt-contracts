@@ -13,24 +13,21 @@ const m = ccc.mol
 const auth = m.option(m.table({ kind: m.Uint8, hash: m.Byte32, script: m.option(ccc.Script) }))
 const common = {
   flags: m.Uint8,
-  supply: m.Uint128LE,
   decimals: m.Uint8,
-  name: m.Bytes,
-  symbol: m.Bytes,
-  uri: m.Bytes,
-  extra: m.Bytes,
+  supply: m.Uint128LE,
+  cap: m.option(m.Uint128LE),
+  admin: auth,
   mint: auth,
   editor: auth,
 }
-const cap = m.option(m.Uint128LE)
+const display = { name: m.Bytes, symbol: m.Bytes, uri: m.Bytes, extra: m.Bytes }
 const codecs = {
-  sudt: m.table({ ...common, cap, admin: auth }),
+  sudt: m.table({ ...common, ...display }),
   xudt: m.table({
     ...common,
     access: auth,
     extensions: m.vector(m.table({ kind: m.Uint8, script: ccc.Script })),
-    cap,
-    admin: auth,
+    ...display,
   }),
 }
 const shard = m.table({ range: m.struct({ start: m.Byte32, end: m.Byte32 }), entries: m.Byte32Vec })
@@ -239,7 +236,7 @@ async function run() {
           extensions: [],
           cap: 100n,
           admin: { kind: 0, hash: owner.hash() },
-          access: name === 'xudt' ? { kind: 0, hash: owner.hash() } : undefined,
+          access: name === 'xudt' ? { kind: 0, hash: recipient.hash() } : undefined,
         }),
       )
     const addTokens = (tx, n, lock = owner) =>
@@ -315,6 +312,34 @@ async function run() {
     }
     if (name === 'sudt') continue
 
+    // Alice holds Admin and Mint. Only Bob holds Access.
+    assert.equal(codec.decode(state.outputData).access.hash, recipient.hash())
+    async function configure(label, signer, patch, fail) {
+      const update = await make(signer)
+      update.addInput(state)
+      update.addOutput(
+        { lock, type: meta },
+        codec.encode({ ...codec.decode(state.outputData), ...patch }),
+      )
+      const cells = await send(label, update, fail, signer)
+      if (!fail) state = cells[0]
+    }
+    await configure('admin cannot pause', alice, { flags: 9 }, 51)
+    await configure('access pause', bob, { flags: 9 })
+    await transfer('paused transfer', [], 45)
+    await configure('admin cannot resume', alice, { flags: 1 }, 51)
+    await configure(
+      'admin cannot appoint and resume',
+      alice,
+      { flags: 1, access: { kind: 0, hash: owner.hash() } },
+      51,
+    )
+    await configure('revoke access while paused', alice, { access: undefined })
+    await configure('revoked access cannot resume', bob, { flags: 1 }, 50)
+    await configure('restore access', alice, { access: { kind: 0, hash: recipient.hash() } })
+    await configure('access resume', bob, { flags: 1 })
+    // Check the resumed state without changing the balances for later burns.
+    assert.equal(codec.decode(state.outputData).flags, 1)
     const entries = [owner.hash(), recipient.hash()].sort()
     function output(tx, start, end) {
       const range = { start: key(start), end: key(end) }
@@ -323,21 +348,35 @@ async function run() {
         shard.encode({ range, entries: entries.filter((h) => range.start <= h && h <= range.end) }),
       )
     }
-    tx = await make()
-    tx.addInput(state)
-    addMeta(tx, 100n, 7)
-    output(tx, 0n, max)
-    const active = await send('enable whitelist', tx)
+    async function enable(signer, fail) {
+      const tx = await make(signer)
+      tx.addInput(state)
+      addMeta(tx, 100n, 7)
+      output(tx, 0n, max)
+      return send(fail ? 'admin cannot enable' : 'enable whitelist', tx, fail, signer)
+    }
+    await enable(alice, 51)
+    const active = await enable(bob)
     state = active[0]
 
-    async function reshape(label, inputs, ranges) {
-      const tx = await make()
+    async function reshape(label, inputs, ranges, signer = bob, fail) {
+      const tx = await make(signer)
       dep(tx, state.outPoint)
       inputs.forEach((cell) => tx.addInput(cell))
       ranges.forEach(([lo, hi]) => output(tx, lo, hi))
-      return (await send(label, tx)).slice(0, ranges.length)
+      return (await send(label, tx, fail, signer))?.slice(0, ranges.length)
     }
     const half = 1n << 255n
+    await reshape(
+      'admin cannot split',
+      [active[1]],
+      [
+        [0n, half - 1n],
+        [half, max],
+      ],
+      alice,
+      51,
+    )
     const [left, right] = await reshape(
       'split root',
       [active[1]],
@@ -396,11 +435,15 @@ async function run() {
     const merged = await reshape('merge root', [restored[0], right], [[0n, max]])
     assert.deepEqual(shard.decode(merged[0].outputData).entries, entries)
     await transfer('merged transfer', merged)
-    tx = await make()
-    tx.addInput(state)
-    tx.addInput(merged[0])
-    addMeta(tx, 100n)
-    state = (await send('disable whitelist', tx))[0]
+    async function disable(signer, fail) {
+      const tx = await make(signer)
+      tx.addInput(state)
+      tx.addInput(merged[0])
+      addMeta(tx, 100n)
+      return send(fail ? 'admin cannot disable' : 'disable whitelist', tx, fail, signer)
+    }
+    await disable(alice, 51)
+    state = (await disable(bob))[0]
 
     // Signed full-domain replacements, each leaf holding one distinct key.
     const starts = [0n, ...Array.from({ length: 256 }, (_, i) => 1n << BigInt(i))]
@@ -411,17 +454,19 @@ async function run() {
       }),
     )
     let live = []
-    async function mode(label, flags, parts) {
-      const tx = await make()
+    async function mode(label, flags, parts, signer = bob, fail) {
+      const tx = await make(signer)
       tx.addInput(state)
       live.forEach((cell) => tx.addInput(cell))
       addMeta(tx, 100n, flags)
       for (const data of parts) tx.addOutput({ lock, type: list }, data)
-      const cells = await send(label, tx)
+      const cells = await send(label, tx, fail, signer)
+      if (fail) return
       state = cells[0]
       live = cells.slice(1, 1 + parts.length)
     }
     await mode('enable 257', 3, sparse)
+    await mode('admin cannot switch', 7, sparse, alice, 51)
     await mode('switch 257', 7, sparse)
     await mode('disable 257', 1, [])
 
@@ -439,16 +484,19 @@ async function run() {
     await mode('disable 4096 entries', 1, [])
 
     // A distinct zero-supply asset can reclaim both metadata and its active list.
-    tx = await make()
+    tx = await make(bob)
     meta = script(name + '-meta', ccc.hashTypeId(tx.inputs[0], 0))
     list = script('access-list', meta.hash())
     addMeta(tx, 0n, 3)
     for (const data of sparse) tx.addOutput({ lock, type: list }, data)
-    const created = await send('create zero supply with 257', tx)
-    tx = await make()
-    created.slice(0, 258).forEach((cell) => tx.addInput(cell))
-    tx.addOutput({ lock: owner }, '0x')
-    await send('destroy with 257', tx)
+    const created = await send('create zero supply with 257', tx, undefined, bob)
+    for (const signer of [bob, alice]) {
+      tx = await make(signer)
+      created.slice(0, 258).forEach((cell) => tx.addInput(cell))
+      tx.addOutput({ lock: owner }, '0x')
+      if (signer === bob) await send('access cannot reclaim meta', tx, 51, bob)
+      else await send('destroy with 257', tx)
+    }
   }
   console.log('OffCKB PASS')
 }

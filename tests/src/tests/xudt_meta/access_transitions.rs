@@ -96,11 +96,11 @@ fn xudt_meta_active_transition_rejects_partial_access_list_domain() {
         let input_access_list = access_list_script(context, meta.script_hash);
         let output_access_list = access_list_script(context, meta.script_hash);
         (
-            governed_meta(
+            access_meta(
                 CONFIG_ACCESS_ENABLED | CONFIG_ACCESS_WHITELIST,
                 authority.clone(),
             ),
-            governed_meta(CONFIG_ACCESS_ENABLED, authority),
+            access_meta(CONFIG_ACCESS_ENABLED, authority),
             vec![
                 ExtraCell::Input {
                     previous_output: create_typed_cell(
@@ -134,8 +134,8 @@ fn xudt_meta_disabled_to_blacklist_requires_full_domain_shards() {
     let missing_shard = update_meta_tx(|_, lock, _| {
         let authority = input_lock_authority(lock.script_hash);
         (
-            governed_meta(0, authority.clone()),
-            governed_meta(CONFIG_ACCESS_ENABLED, authority),
+            access_meta(0, authority.clone()),
+            access_meta(CONFIG_ACCESS_ENABLED, authority),
             Vec::new(),
         )
     });
@@ -145,8 +145,8 @@ fn xudt_meta_disabled_to_blacklist_requires_full_domain_shards() {
         let authority = input_lock_authority(lock.script_hash);
         let access_list = access_list_script(context, meta.script_hash);
         (
-            governed_meta(0, authority.clone()),
-            governed_meta(CONFIG_ACCESS_ENABLED, authority),
+            access_meta(0, authority.clone()),
+            access_meta(CONFIG_ACCESS_ENABLED, authority),
             vec![ExtraCell::Output {
                 lock: lock.script.clone(),
                 type_script: access_list.script.clone(),
@@ -163,8 +163,8 @@ fn xudt_meta_disabled_to_whitelist_requires_one_shard() {
     let missing_shard = update_meta_tx(|_, lock, _| {
         let authority = input_lock_authority(lock.script_hash);
         (
-            governed_meta(0, authority.clone()),
-            governed_meta(CONFIG_ACCESS_ENABLED | CONFIG_ACCESS_WHITELIST, authority),
+            access_meta(0, authority.clone()),
+            access_meta(CONFIG_ACCESS_ENABLED | CONFIG_ACCESS_WHITELIST, authority),
             Vec::new(),
         )
     });
@@ -174,8 +174,8 @@ fn xudt_meta_disabled_to_whitelist_requires_one_shard() {
         let authority = input_lock_authority(lock.script_hash);
         let access_list = access_list_script(context, meta.script_hash);
         (
-            governed_meta(0, authority.clone()),
-            governed_meta(CONFIG_ACCESS_ENABLED | CONFIG_ACCESS_WHITELIST, authority),
+            access_meta(0, authority.clone()),
+            access_meta(CONFIG_ACCESS_ENABLED | CONFIG_ACCESS_WHITELIST, authority),
             vec![ExtraCell::Output {
                 lock: lock.script.clone(),
                 type_script: access_list.script.clone(),
@@ -209,8 +209,8 @@ fn xudt_meta_access_mode_switch_rejects_same_token_xudt_cells() {
             udt_amount_bytes(1),
         );
         (
-            governed_meta(CONFIG_ACCESS_ENABLED, authority.clone()),
-            governed_meta(CONFIG_ACCESS_ENABLED | CONFIG_ACCESS_WHITELIST, authority),
+            access_meta(CONFIG_ACCESS_ENABLED, authority.clone()),
+            access_meta(CONFIG_ACCESS_ENABLED | CONFIG_ACCESS_WHITELIST, authority),
             vec![
                 ExtraCell::Output {
                     lock: lock.script.clone(),
@@ -239,7 +239,7 @@ fn xudt_meta_access_mode_switch_rejects_same_token_xudt_cells() {
 }
 
 #[test]
-fn xudt_meta_admin_controls_pause_and_access_mode() {
+fn xudt_meta_access_controls_pause_and_access_mode() {
     let without_authority = update_meta_tx(|_, _, _| {
         (
             xudt_meta_data(0, 0, None, None, None, Vec::new()),
@@ -257,8 +257,8 @@ fn xudt_meta_admin_controls_pause_and_access_mode() {
         let authority = input_lock_authority(lock.script_hash);
         let access_list = access_list_script(context, meta.script_hash);
         (
-            governed_meta(0, authority.clone()),
-            governed_meta(
+            access_meta(0, authority.clone()),
+            access_meta(
                 CONFIG_ACCESS_ENABLED | CONFIG_ACCESS_WHITELIST | CONFIG_PAUSED,
                 authority,
             ),

@@ -1,4 +1,5 @@
 use ckb_std::error::SysError;
+use standard_udt_script_utils::error::ScriptError;
 use standard_udt_types::error::Error as TypesError;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -31,6 +32,18 @@ pub enum Error {
 }
 
 impl Error {
+    pub(crate) fn from_authority(error: ScriptError) -> Error {
+        match error {
+            ScriptError::AuthorityMissing => Error::AuthorityMissing,
+            ScriptError::AuthorityFailed | ScriptError::UnsupportedAuthorityLocation => {
+                Error::AuthorityFailed
+            }
+            ScriptError::InvalidAuthority => Error::InvalidMetaData,
+            ScriptError::SyscallUnknown => Error::SyscallUnknown,
+            _ => Error::SyscallUnknown,
+        }
+    }
+
     pub const fn code(self) -> i8 {
         match self {
             Self::SysIndexOutOfBound => 1,

@@ -222,12 +222,13 @@ fn xudt_editor_cannot_use_newly_assigned_access_for_pause() {
 }
 
 #[test]
-fn xudt_access_can_pause_but_only_admin_can_resume_or_enable_lists() {
+fn xudt_only_access_can_pause_resume_or_enable_lists() {
     for (before, after, admin, allowed) in [
         (0, CONFIG_PAUSED, false, true),
-        (CONFIG_PAUSED, 0, false, false),
-        (CONFIG_PAUSED, 0, true, true),
-        (0, CONFIG_ACCESS_ENABLED, false, false),
+        (CONFIG_PAUSED, 0, false, true),
+        (0, CONFIG_PAUSED, true, false),
+        (CONFIG_PAUSED, 0, true, false),
+        (0, CONFIG_ACCESS_ENABLED, true, false),
     ] {
         let case = update_meta_tx(|_, lock, _| {
             let role = |matches| {
@@ -283,6 +284,54 @@ fn xudt_admin_can_delegate_all_roles_without_their_signatures_but_cannot_clear_a
             expect_tx_fail_with_code(&case.context, &case.tx, "error code 53");
         } else {
             expect_tx_pass(&case.context, &case.tx);
+        }
+    }
+}
+
+#[test]
+fn xudt_initial_access_state_requires_access_even_with_admin() {
+    for flags in [
+        CONFIG_PAUSED,
+        CONFIG_ACCESS_ENABLED,
+        CONFIG_PAUSED | CONFIG_ACCESS_ENABLED,
+    ] {
+        let list = flags & CONFIG_ACCESS_ENABLED != 0;
+        let missing = create_meta_with_roles(flags, list, true, false);
+        expect_tx_fail_with_code(&missing.context, &missing.tx, "error code 50");
+        let signed = create_meta_with_roles(flags, list, true, true);
+        expect_tx_pass(&signed.context, &signed.tx);
+    }
+}
+
+#[test]
+fn xudt_role_rotation_and_pause_check_both_input_roles() {
+    for (admin, access) in [(true, false), (false, true), (true, true)] {
+        let case = update_meta_tx(|_, lock, _| {
+            let signer = lock.script_hash;
+            let role = |authorized| {
+                Some(input_lock_authority(if authorized {
+                    signer
+                } else {
+                    [43; 32]
+                }))
+            };
+            let data = |flags, access| {
+                crate::test_helpers::with_xudt_admin(
+                    xudt_meta_data(flags, 0, None, None, access, vec![]),
+                    role(admin),
+                )
+            };
+            // If the signer did not hold Access, try to use the new role immediately.
+            (
+                data(0, role(access)),
+                data(CONFIG_PAUSED, role(!access)),
+                vec![],
+            )
+        });
+        if admin && access {
+            expect_tx_pass(&case.context, &case.tx);
+        } else {
+            expect_tx_fail_with_code(&case.context, &case.tx, "error code 51");
         }
     }
 }

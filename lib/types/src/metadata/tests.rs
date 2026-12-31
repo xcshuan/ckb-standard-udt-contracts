@@ -525,3 +525,61 @@ fn reject_pre_admin_layouts() {
     ])
     .is_err());
 }
+
+#[test]
+fn metadata_wire_order_groups_supply_roles_and_display_fields() {
+    fn field(data: &[u8], index: usize) -> &[u8] {
+        let offset =
+            |i: usize| u32::from_le_bytes(data[i * 4..i * 4 + 4].try_into().unwrap()) as usize;
+        let end = if (index + 2) * 4 == offset(1) {
+            data.len()
+        } else {
+            offset(index + 2)
+        };
+        &data[offset(index + 1)..end]
+    }
+    let role = |tag| {
+        Some(Authority {
+            authority_type: AuthorityType::InputLock,
+            script_hash: [tag; 32],
+            script: None,
+        })
+    };
+    let mut s = empty_sudt(CONFIG_SUPPLY_TRACKED, 77);
+    let mut x = empty_xudt(CONFIG_SUPPLY_TRACKED, 77);
+    s.max_supply = Some(100);
+    s.admin_authority = role(1);
+    s.mint_authority = role(2);
+    s.metadata_authority = role(3);
+    s.name = vec![5];
+    s.symbol = vec![6];
+    s.uri = vec![7];
+    s.extra_data = vec![8];
+    x.max_supply = s.max_supply;
+    x.admin_authority = s.admin_authority.clone();
+    x.mint_authority = s.mint_authority.clone();
+    x.metadata_authority = s.metadata_authority.clone();
+    x.access_authority = role(4);
+    x.name = s.name.clone();
+    x.symbol = s.symbol.clone();
+    x.uri = s.uri.clone();
+    x.extra_data = s.extra_data.clone();
+    let sb = s.to_bytes().unwrap();
+    let xb = x.to_bytes().unwrap();
+    assert_eq!(SudtMeta::from_slice(&sb).unwrap(), s);
+    assert_eq!(XudtMeta::from_slice(&xb).unwrap(), x);
+    for (bytes, display) in [(&sb, 7), (&xb, 9)] {
+        assert_eq!(field(bytes, 0), &[CONFIG_SUPPLY_TRACKED]);
+        assert_eq!(field(bytes, 1), &[8]);
+        assert_eq!(field(bytes, 2), &77u128.to_le_bytes());
+        assert_eq!(field(bytes, 3), &100u128.to_le_bytes());
+        for i in 0..3 {
+            assert_eq!(field(field(bytes, 4 + i), 1), &[1 + i as u8; 32]);
+        }
+        for i in 0..4 {
+            assert_eq!(field(bytes, display + i), &[1, 0, 0, 0, 5 + i as u8]);
+        }
+    }
+    assert_eq!(field(field(&xb, 7), 1), &[4; 32]);
+    assert_eq!(field(&xb, 8), &4u32.to_le_bytes());
+}
