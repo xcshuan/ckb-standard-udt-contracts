@@ -1,4 +1,6 @@
 use alloc::vec::Vec;
+use ckb_std::{ckb_constants::Source, error::SysError, syscalls};
+use standard_udt_types::metadata::AccessListRange;
 
 use ckb_std::ckb_types::{
     bytes::Bytes,
@@ -14,6 +16,21 @@ pub fn bound_type_hash(meta_type_hash: &[u8; 32], code_hash: &[u8; 32]) -> [u8; 
         .args(Bytes::from(Vec::from(meta_type_hash.as_slice())).pack())
         .build();
     script.calc_script_hash().unpack()
+}
+
+/// Read a bound AccessList cell without allocating its entry vector.
+pub fn load_access_list_range(
+    index: usize,
+    source: Source,
+) -> Result<Option<AccessListRange>, SysError> {
+    let mut header = [0; 80];
+    let size = match syscalls::load_cell_data(&mut header, 0, index, source) {
+        Ok(n) if n == header.len() => n,
+        Ok(_) => return Ok(None),
+        Err(SysError::LengthNotEnough(n)) => n,
+        Err(error) => return Err(error),
+    };
+    Ok(AccessListRange::from_shard_header(&header, size).ok())
 }
 
 #[cfg(test)]

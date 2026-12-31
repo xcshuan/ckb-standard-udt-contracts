@@ -613,3 +613,115 @@ fn xudt_blacklist_accepts_many_unlisted_output_locks_in_batches() {
 
     expect_tx_pass(&fixture.context, &tx);
 }
+
+#[derive(Clone, Copy)]
+enum Proofs {
+    Ordered,
+    Missing,
+    Reversed,
+    Merged,
+    Denied,
+}
+
+fn check_mixed_proofs(white: bool, total: u128, proofs: Proofs, error: Option<&str>) {
+    use standard_udt_types::metadata::AccessListRange;
+    let mut f = XudtFixture::new();
+    let flags = CONFIG_ACCESS_ENABLED
+        | CONFIG_SUPPLY_TRACKED
+        | if white { CONFIG_ACCESS_WHITELIST } else { 0 };
+    let mut hashes = [f.lock.script_hash, f.other_lock.script_hash];
+    hashes.sort();
+    let mut tx = TransactionBuilder::default().input(f.live_udt_input(100));
+    let meta = f.live_meta_input(flags, 100, true);
+    if total == 100 {
+        tx = tx.cell_dep(cell_dep(meta.previous_output()));
+    } else {
+        tx = tx
+            .input(meta)
+            .output(typed_output(
+                &f.lock.script,
+                &f.meta.script,
+                100_000_000_000,
+            ))
+            .output_data(
+                f.output_meta_data(flags, total, Some(input_lock_authority(f.lock.script_hash)))
+                    .pack(),
+            );
+    }
+    for lock in [&f.lock, &f.other_lock] {
+        tx = tx
+            .output(typed_output(&lock.script, &f.xudt.script, 100_000_000_000))
+            .output_data(udt_amount_bytes(total / 2).pack());
+    }
+    // Cut at the first differing bit, then refine only the low holder
+    // down to a singleton. Missing intermediate CellDeps are legitimate.
+    let mut common = AccessListRange::FULL;
+    let (mut low, high) = loop {
+        let (l, r) = common.split().unwrap();
+        if hashes[1] <= l.end {
+            common = l;
+        } else if hashes[0] >= r.start {
+            common = r;
+        } else {
+            break (l, r);
+        }
+    };
+    while let Some((l, r)) = low.split() {
+        low = if hashes[0] <= l.end { l } else { r };
+    }
+    let entries = |i: usize| {
+        if white ^ (matches!(proofs, Proofs::Denied) && i == 1) {
+            vec![hashes[i]]
+        } else {
+            vec![]
+        }
+    };
+    let mut data = vec![
+        custom_shard(low.start, low.end, entries(0)),
+        custom_shard(high.start, high.end, entries(1)),
+    ];
+    match proofs {
+        Proofs::Reversed => data.reverse(),
+        Proofs::Missing => {
+            data.pop();
+        }
+        Proofs::Merged => {
+            data = vec![custom_shard(
+                common.start,
+                common.end,
+                [entries(0), entries(1)].concat(),
+            )]
+        }
+        _ => {}
+    }
+    for shard in data {
+        tx = tx.cell_dep(cell_dep(f.live_access_list_input(shard).previous_output()));
+    }
+    let tx = f.complete(tx.build());
+    match error {
+        None => expect_tx_pass(&f.context, &tx),
+        Some(reason) => expect_tx_fail_with_code(&f.context, &tx, reason),
+    }
+}
+
+#[test]
+fn mixed_depth_proofs_for_transfer_mint_and_protocol_burn() {
+    for total in [100, 110, 90] {
+        for white in [true, false] {
+            check_mixed_proofs(white, total, Proofs::Ordered, None);
+            check_mixed_proofs(white, total, Proofs::Merged, None);
+            check_mixed_proofs(
+                white,
+                total,
+                Proofs::Missing,
+                Some(if white {
+                    "error code 61"
+                } else {
+                    "error code 60"
+                }),
+            );
+            check_mixed_proofs(white, total, Proofs::Reversed, Some("error code 60"));
+            check_mixed_proofs(white, total, Proofs::Denied, Some("error code 61"));
+        }
+    }
+}

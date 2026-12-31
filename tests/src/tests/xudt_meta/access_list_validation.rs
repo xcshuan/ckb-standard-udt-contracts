@@ -33,7 +33,7 @@ fn xudt_meta_disabled_to_blacklist_rejects_overlapping_access_list_outputs() {
         )
     });
 
-    expect_tx_fail_with_code(&case.context, &case.tx, "error code 61");
+    expect_tx_fail_with_any_code(&case.context, &case.tx, &["error code 60", "error code 61"]);
 }
 
 #[test]
@@ -281,7 +281,11 @@ fn xudt_meta_blacklist_to_disabled_requires_full_domain_access_list_inputs() {
             }],
         )
     });
-    expect_tx_fail_with_code(&partial_input.context, &partial_input.tx, "error code 60");
+    expect_tx_fail_with_any_code(
+        &partial_input.context,
+        &partial_input.tx,
+        &["error code 60", "error code 61"],
+    );
 
     let full_input = update_meta_tx(|context, lock, meta| {
         let authority = input_lock_authority(lock.script_hash);

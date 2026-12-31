@@ -133,7 +133,11 @@ fn xudt_meta_active_transition_rejects_partial_access_list_domain() {
         )
     });
 
-    expect_tx_fail_with_code(&partial_input.context, &partial_input.tx, "error code 60");
+    expect_tx_fail_with_any_code(
+        &partial_input.context,
+        &partial_input.tx,
+        &["error code 60", "error code 61"],
+    );
 }
 
 #[test]

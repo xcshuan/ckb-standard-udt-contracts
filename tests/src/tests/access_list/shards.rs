@@ -220,19 +220,19 @@ fn access_list_blacklist_allows_local_merge() {
 }
 
 #[test]
-fn access_list_blacklist_requires_full_domain_coverage() {
+fn access_list_blacklist_rejects_coverage_shrink() {
     let case = access_list_update_tx(
         CONFIG_ACCESS_ENABLED,
         true,
         vec![full_domain_shard(Vec::new())],
-        vec![shard(0x00, 0x7f, Vec::new())],
+        vec![custom_shard([0; 32], prefix_end(0x7f), Vec::new())],
     );
 
-    expect_tx_fail_with_code(&case.context, &case.tx, "error code 60");
+    expect_tx_fail_with_code(&case.context, &case.tx, "error code 61");
 }
 
 #[test]
-fn access_list_blacklist_rejects_suffix_only_nibble_alignment() {
+fn access_list_blacklist_accepts_deep_cut() {
     let case = access_list_update_tx(
         CONFIG_ACCESS_ENABLED,
         true,
@@ -243,7 +243,7 @@ fn access_list_blacklist_rejects_suffix_only_nibble_alignment() {
         ],
     );
 
-    expect_tx_fail_with_code(&case.context, &case.tx, "error code 60");
+    expect_tx_pass(&case.context, &case.tx);
 }
 
 #[test]
@@ -252,10 +252,13 @@ fn access_list_rejects_overlapping_shards() {
         CONFIG_ACCESS_ENABLED,
         true,
         vec![full_domain_shard(Vec::new())],
-        vec![shard(0x00, 0x8f, Vec::new()), shard(0x80, 0xff, Vec::new())],
+        vec![
+            custom_shard([0; 32], prefix_end(0x8f), Vec::new()),
+            custom_shard(prefix_start(0x80), [255; 32], Vec::new()),
+        ],
     );
 
-    expect_tx_fail_with_code(&case.context, &case.tx, "error code 60");
+    expect_tx_fail_with_code(&case.context, &case.tx, "error code 61");
 }
 
 #[test]
@@ -374,4 +377,47 @@ fn access_list_blacklist_allows_large_split() {
     );
 
     expect_tx_pass_with_cycles(&case.context, &case.tx, 100_000_000);
+}
+
+#[test]
+fn access_list_deep_split_and_merge_preserve_all_boundary_entries() {
+    use standard_udt_types::metadata::{AccessListRange, AccessListShard};
+    for depth in [0, 4, 8, 15, 255] {
+        let mut range = AccessListRange::FULL;
+        for _ in 0..depth {
+            range = range.split().unwrap().0;
+        }
+        let (l, r) = range.split().unwrap();
+        let mut entries = vec![l.start, l.end, r.start, r.end];
+        entries.dedup();
+        let parent = AccessListShard { range, entries };
+        let (a, b) = parent.clone().split().unwrap();
+        let whole = vec![Bytes::from(parent.to_bytes().unwrap())];
+        let pair = vec![
+            Bytes::from(a.to_bytes().unwrap()),
+            Bytes::from(b.to_bytes().unwrap()),
+        ];
+        for (input, output) in [(whole.clone(), pair.clone()), (pair, whole)] {
+            let case = access_list_update_tx(CONFIG_ACCESS_ENABLED, true, input, output);
+            expect_tx_pass(&case.context, &case.tx);
+        }
+    }
+}
+
+#[test]
+fn access_list_rejects_discontinuity_on_either_side_and_wraparound() {
+    let first = bounded_shard(0, 15, vec![]);
+    let last = tail_shard(16, vec![]);
+    let full = vec![full_domain_shard(vec![])];
+    for bad in [
+        vec![first.clone(), tail_shard(17, vec![])],
+        vec![first.clone(), tail_shard(15, vec![])],
+        vec![last, first.clone()],
+        vec![full[0].clone(), first],
+    ] {
+        for (input, output) in [(bad.clone(), full.clone()), (full.clone(), bad)] {
+            let case = access_list_update_tx(CONFIG_ACCESS_ENABLED, true, input, output);
+            expect_tx_fail_with_code(&case.context, &case.tx, "error code 61");
+        }
+    }
 }

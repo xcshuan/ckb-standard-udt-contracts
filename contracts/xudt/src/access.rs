@@ -4,17 +4,13 @@ use ckb_std::{
     ckb_constants::Source,
     error::SysError,
     high_level::{load_cell_data, load_cell_lock_hash, load_cell_type_hash},
-    syscalls,
 };
 
 use crate::{config::ACCESS_LIST_CODE_HASH, error::Error, meta};
-use standard_udt_script_utils::cells::bound_type_hash;
+use standard_udt_script_utils::cells::{bound_type_hash, load_access_list_range};
 use standard_udt_types::metadata::{AccessListShard, XudtMeta};
 
 const LOCK_BATCH_SIZE: usize = 64;
-const ACCESS_LIST_HEADER_SIZE: usize = 12;
-const ACCESS_LIST_RANGE_SIZE: usize = 64;
-const ACCESS_LIST_RANGE_PREFIX_SIZE: usize = ACCESS_LIST_HEADER_SIZE + ACCESS_LIST_RANGE_SIZE;
 
 #[derive(Clone, Copy)]
 pub enum CheckedLocks {
@@ -217,7 +213,9 @@ fn build_shard_index(meta_type_hash: &[u8; 32]) -> Result<Vec<ShardIndex>, Error
     loop {
         match load_cell_type_hash(index, Source::CellDep) {
             Ok(Some(type_hash)) if type_hash == expected_type_hash => {
-                let (start, end) = load_access_list_range(index)?;
+                let range = load_access_list_range(index, Source::CellDep)?
+                    .ok_or(Error::InvalidShardData)?;
+                let (start, end) = (range.start, range.end);
                 if let Some(previous) = previous_end
                     && start <= previous
                 {
@@ -240,55 +238,4 @@ fn build_shard_index(meta_type_hash: &[u8; 32]) -> Result<Vec<ShardIndex>, Error
 
 fn parse_access_list_shard(data: &[u8]) -> Result<AccessListShard, Error> {
     AccessListShard::from_slice(data).map_err(|_| Error::InvalidShardData)
-}
-
-fn load_access_list_range(index: usize) -> Result<([u8; 32], [u8; 32]), Error> {
-    let mut prefix = [0u8; ACCESS_LIST_RANGE_PREFIX_SIZE];
-    let data_len = load_access_list_range_prefix(index, &mut prefix)?;
-
-    let total_size = read_u32(&prefix, 0)? as usize;
-    let range_offset = read_u32(&prefix, 4)? as usize;
-    let entries_offset = read_u32(&prefix, 8)? as usize;
-    if total_size != data_len
-        || range_offset < ACCESS_LIST_HEADER_SIZE
-        || entries_offset < range_offset
-        || entries_offset - range_offset != ACCESS_LIST_RANGE_SIZE
-        || entries_offset > data_len
-        || entries_offset > prefix.len()
-    {
-        return Err(Error::InvalidShardData);
-    }
-
-    let range = &prefix[range_offset..entries_offset];
-
-    let mut start = [0u8; 32];
-    start.copy_from_slice(&range[..32]);
-    let mut end = [0u8; 32];
-    end.copy_from_slice(&range[32..]);
-    if start > end {
-        return Err(Error::InvalidShardData);
-    }
-
-    Ok((start, end))
-}
-
-fn load_access_list_range_prefix(index: usize, buf: &mut [u8]) -> Result<usize, Error> {
-    match syscalls::load_cell_data(buf, 0, index, Source::CellDep) {
-        Ok(len) if len == buf.len() => Ok(len),
-        Ok(_) => Err(Error::InvalidShardData),
-        Err(SysError::LengthNotEnough(remaining_len)) if remaining_len >= buf.len() => {
-            Ok(remaining_len)
-        }
-        Err(SysError::LengthNotEnough(_)) => Err(Error::InvalidShardData),
-        Err(error) => Err(error.into()),
-    }
-}
-
-fn read_u32(data: &[u8], offset: usize) -> Result<u32, Error> {
-    let bytes = data
-        .get(offset..offset + 4)
-        .ok_or(Error::InvalidShardData)?;
-    let mut value = [0u8; 4];
-    value.copy_from_slice(bytes);
-    Ok(u32::from_le_bytes(value))
 }

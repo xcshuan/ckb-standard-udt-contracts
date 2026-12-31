@@ -147,7 +147,7 @@ destroyed metadata cell.
 It validates:
 
 - AccessList shard decoding;
-- shard range validity and nibble alignment;
+- shard range validity and full 256-bit closed boundaries;
 - sorted and unique entries;
 - entries staying inside the shard range;
 - create, update, split, merge, and destroy lifecycle operations;
@@ -159,6 +159,12 @@ It validates:
 The token and metadata scripts use AccessList cells, but they do not own the
 linked-list/shard invariants. Those invariants belong to the `access-list` type
 script.
+
+An active list can start as one full-domain cell. Builders can call
+`AccessListShard::split` on just the hot range and `merge` on adjacent shards.
+These helpers preserve entries. There is no fixed depth or automatic split.
+Use the complete lock hash, including for mixed-depth CellDep proofs. See
+[deployment and integration notes](docs/integration.md) for limits and examples.
 
 For ordinary AccessList updates, input shards and output shards must cover the
 same continuous range. Within that range, entries may be inserted or removed

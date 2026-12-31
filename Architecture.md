@@ -102,7 +102,7 @@ The AccessList type script owns:
 
 - shard decoding;
 - shard range validity;
-- nibble alignment;
+- full 256-bit closed boundaries;
 - sorted and unique entries;
 - entry range containment;
 - non-overlapping ordered shards;
@@ -391,6 +391,21 @@ The `access-list` script supports:
 - split or merge of the same covered range;
 - simultaneous entry changes and split/merge inside the same covered range;
 - destroy.
+
+Bounds are inclusive, ordered as big-endian 256-bit strings. Each cut is the
+first hash of the right child. Every nonzero cut starts a binary prefix at
+depth 256 minus its trailing zero count. This admits singletons and arbitrary
+contiguous unions (including old multi-prefix ranges). The default cut clears
+the bits below the highest differing bit of the upper endpoint. Splitting a
+prefix thus adds one bit. No depth field is stored.
+
+The lifecycle script validates one borrowed entry vector at a time. It joins
+ranges only when the next start is exactly the previous end plus one, with
+checked carry. It retains just the combined interval for each side.
+For global transitions xudt-meta scans matching 80-byte headers in transaction
+order and verifies full coverage. Bound AccessList script groups validate the
+actual entries. xudt shares the header reader for CellDeps, permits gaps between
+proofs, and validates the complete shard for each queried holder.
 
 Local updates can consume only the affected shard nodes. This is enough because
 the type script validates that input shards and output shards cover the same

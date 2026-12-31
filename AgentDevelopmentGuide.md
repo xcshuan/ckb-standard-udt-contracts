@@ -237,7 +237,7 @@ Does not own:
 Owns:
 
 - shard range validity;
-- nibble alignment;
+- full 256-bit closed boundaries;
 - entry sorting and uniqueness;
 - entry range containment;
 - create, update, split, merge, and destroy flows;

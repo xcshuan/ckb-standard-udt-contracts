@@ -31,5 +31,6 @@ use fixture::*;
 
 mod authority;
 mod lifecycle;
+mod scale;
 mod shards;
 mod xudt_integration;
