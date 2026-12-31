@@ -38,23 +38,25 @@ pub fn validate_update(
         validate_supply_delta(input.current_supply, output.current_supply, meta_type_hash)?;
     }
 
-    if input.admin_authority.is_some() && output.admin_authority.is_none() {
-        return Err(Error::AdminRemoval);
-    }
-
-    // Check each affected role against the input. A new authority cannot
-    // approve its own appointment or exercise it during this transaction.
     let mut verifier = AuthorityVerifier::new();
-    let roles_changed = input.admin_authority != output.admin_authority
-        || input.mint_authority != output.mint_authority
-        || input.metadata_authority != output.metadata_authority
-        || input.access_authority != output.access_authority;
-    let pause_changed = paused(input.config_flags) != paused(output.config_flags);
-    if roles_changed || pause_changed || input.extensions != output.extensions || input == output {
-        verifier
-            .require(input.admin_authority.as_ref())
-            .map_err(Error::from_authority)?;
+    let admin = input.admin_authority.as_ref();
+    if input.admin_authority != output.admin_authority
+        || paused(input.config_flags) != paused(output.config_flags)
+        || input.extensions != output.extensions
+        || input == output
+    {
+        verifier.require(admin).map_err(Error::from_authority)?;
     }
+    verifier
+        .require_role_changes(
+            admin,
+            &[
+                (&input.mint_authority, &output.mint_authority),
+                (&input.metadata_authority, &output.metadata_authority),
+                (&input.access_authority, &output.access_authority),
+            ],
+        )
+        .map_err(Error::from_authority)?;
 
     if input.name != output.name
         || input.symbol != output.symbol

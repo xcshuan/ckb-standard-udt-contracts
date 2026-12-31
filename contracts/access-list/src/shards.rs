@@ -1,4 +1,5 @@
 use ckb_std::{ckb_constants::Source, error::SysError, high_level::load_cell_data};
+use standard_udt_script_utils::cells::load_access_list_range;
 use standard_udt_types::metadata::{AccessListRange, AccessListShard};
 
 use crate::{error::Error, mode::AccessMode};
@@ -9,16 +10,23 @@ pub fn group_coverage(source: Source) -> Result<Option<AccessListRange>, Error> 
     let mut coverage: Option<AccessListRange> = None;
     let mut index = 0;
     loop {
-        match load_cell_data(index, source) {
-            Ok(data) => {
-                let range =
-                    AccessListShard::validated_range(&data).map_err(|_| Error::InvalidShardData)?;
+        // A live input passed this same type script's full output checks at creation.
+        // Recheck its header and coverage, but only scan entries for new outputs.
+        let range = match source {
+            Source::GroupInput => load_access_list_range(index, source),
+            Source::GroupOutput => load_cell_data(index, source)
+                .map(|data| AccessListShard::validated_range(&data).ok()),
+            _ => return Err(Error::InvalidArgs),
+        };
+        match range {
+            Ok(Some(range)) => {
                 coverage = Some(match coverage {
                     None => range,
                     Some(previous) => previous.join(range).ok_or(Error::InvalidShardSet)?,
                 });
                 index += 1;
             }
+            Ok(None) => return Err(Error::InvalidShardData),
             Err(SysError::IndexOutOfBound) => return Ok(coverage),
             Err(error) => return Err(error.into()),
         }

@@ -189,53 +189,37 @@ fn xudt_meta_disabled_to_whitelist_requires_one_shard() {
 
 #[test]
 fn xudt_meta_access_mode_switch_rejects_same_token_xudt_cells() {
-    let case = update_meta_tx(|context, lock, meta| {
-        let authority = input_lock_authority(lock.script_hash);
-        let access_list = access_list_script(context, meta.script_hash);
-        let input_xudt = xudt_script(context, meta.script_hash);
-        let output_xudt = xudt_script(context, meta.script_hash);
-        let access_list_dep = create_typed_cell(
-            context,
-            &lock.script,
-            &access_list.script,
-            100_000_000_000,
-            full_domain_shard(),
-        );
-        let previous_output = create_typed_cell(
-            context,
-            &lock.script,
-            &input_xudt.script,
-            100_000_000_000,
-            udt_amount_bytes(1),
-        );
-        (
-            access_meta(CONFIG_ACCESS_ENABLED, authority.clone()),
-            access_meta(CONFIG_ACCESS_ENABLED | CONFIG_ACCESS_WHITELIST, authority),
-            vec![
-                ExtraCell::Output {
-                    lock: lock.script.clone(),
-                    type_script: access_list.script.clone(),
-                    data: full_domain_shard(),
-                    cell_dep: access_list,
-                },
-                ExtraCell::Input {
-                    previous_output,
-                    cell_dep: input_xudt,
-                },
-                ExtraCell::Output {
-                    lock: lock.script.clone(),
-                    type_script: output_xudt.script.clone(),
-                    data: udt_amount_bytes(1),
-                    cell_dep: output_xudt,
-                },
-                ExtraCell::CellDep {
-                    previous_output: access_list_dep,
-                },
-            ],
-        )
-    });
+    let black = CONFIG_ACCESS_ENABLED;
+    let white = black | CONFIG_ACCESS_WHITELIST;
+    for (from, to) in [(0, black), (black, white), (white, black), (white, 0)] {
+        let UpdateCase { mut context, tx } =
+            access_mode_transition_tx(from, to, from != 0, to != 0);
+        expect_tx_pass(&context, &tx);
+        let output = tx.outputs().get(0).unwrap();
+        let meta = output.type_().to_opt().unwrap();
 
-    expect_tx_fail_with_any_code(&case.context, &case.tx, &["error code 60", "error code 61"]);
+        // Full holder destruction needs no list proofs. Change only the token identity.
+        for (hash, same_token) in [(script_hash(&meta), true), ([33; 32], false)] {
+            let token = xudt_script(&mut context, hash);
+            let cell = create_typed_cell(
+                &mut context,
+                &output.lock(),
+                &token.script,
+                100_000_000_000,
+                udt_amount_bytes(1),
+            );
+            let mixed = tx
+                .as_advanced_builder()
+                .input(CellInput::new(cell, 0))
+                .cell_dep(cell_dep_for_script(&token))
+                .build();
+            if same_token {
+                crate::fixtures::expect_input_type_failure(&context, &mixed, 0, &meta, 61);
+            } else {
+                expect_tx_pass(&context, &mixed);
+            }
+        }
+    }
 }
 
 #[test]

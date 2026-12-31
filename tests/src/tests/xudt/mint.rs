@@ -113,11 +113,16 @@ fn xudt_tracked_mint_updates_supply_with_many_outputs() {
     expect_tx_pass(&fixture.context, &tx);
 }
 
-fn xudt_mint_with_plugin_authority(plugin_name: &str, spawn: bool) -> bool {
-    xudt_mint_with_plugin_authority_args(plugin_name, spawn, Bytes::from_static(b"allow"))
+fn xudt_mint_with_plugin_authority(plugin_name: &str, spawn: bool, error: Option<i8>) {
+    xudt_mint_with_plugin_authority_args(plugin_name, spawn, Bytes::from_static(b"allow"), error)
 }
 
-fn xudt_mint_with_plugin_authority_args(plugin_name: &str, spawn: bool, args: Bytes) -> bool {
+fn xudt_mint_with_plugin_authority_args(
+    plugin_name: &str,
+    spawn: bool,
+    args: Bytes,
+    error: Option<i8>,
+) {
     let mut fixture = XudtFixture::new();
     let plugin = if spawn {
         deploy_data2_script(&mut fixture.context, plugin_name, args)
@@ -155,10 +160,17 @@ fn xudt_mint_with_plugin_authority_args(plugin_name: &str, spawn: bool, args: By
         .cell_dep(cell_dep_for_script(&plugin))
         .build();
 
-    fixture
-        .context
-        .verify_tx(&tx, crate::fixtures::MAX_CYCLES)
-        .is_ok()
+    if let Some(code) = error {
+        crate::fixtures::expect_input_type_failure(
+            &fixture.context,
+            &tx,
+            0,
+            &fixture.meta.script,
+            code,
+        );
+    } else {
+        expect_tx_pass(&fixture.context, &tx);
+    }
 }
 
 fn xudt_mint_with_type_hash_dynamic_linking_authority(args: Bytes) -> bool {
@@ -215,7 +227,7 @@ fn xudt_mint_with_type_hash_dynamic_linking_authority(args: Bytes) -> bool {
 
 #[test]
 fn xudt_mint_with_dynamic_linking_authority_passes() {
-    assert!(xudt_mint_with_plugin_authority("authority-dl-allow", false));
+    xudt_mint_with_plugin_authority("authority-dl-allow", false, None);
 }
 
 #[test]
@@ -227,32 +239,27 @@ fn xudt_mint_with_type_hash_dynamic_linking_authority_passes() {
 
 #[test]
 fn xudt_mint_with_dynamic_linking_authority_validates_hash_context() {
-    assert!(xudt_mint_with_plugin_authority_args(
+    xudt_mint_with_plugin_authority_args(
         "authority-dl-allow",
         false,
         Bytes::from_static(b"require_hash"),
-    ));
+        None,
+    );
 }
 
 #[test]
 fn xudt_mint_with_dynamic_linking_authority_denies() {
-    assert!(!xudt_mint_with_plugin_authority("authority-dl-deny", false));
+    xudt_mint_with_plugin_authority("authority-dl-deny", false, Some(51));
 }
 
 #[test]
 fn xudt_mint_with_spawn_authority_passes() {
-    assert!(xudt_mint_with_plugin_authority(
-        "authority-spawn-allow",
-        true
-    ));
+    xudt_mint_with_plugin_authority("authority-spawn-allow", true, None);
 }
 
 #[test]
 fn xudt_mint_with_spawn_authority_denies() {
-    assert!(!xudt_mint_with_plugin_authority(
-        "authority-spawn-deny",
-        true
-    ));
+    xudt_mint_with_plugin_authority("authority-spawn-deny", true, Some(51));
 }
 
 #[test]

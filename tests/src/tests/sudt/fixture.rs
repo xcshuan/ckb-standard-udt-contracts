@@ -106,7 +106,7 @@ impl SudtFixture {
     }
 }
 
-pub(super) fn sudt_mint_with_plugin_authority(plugin_name: &str, spawn: bool) -> bool {
+pub(super) fn sudt_mint_with_plugin_authority(plugin_name: &str, spawn: bool, error: Option<i8>) {
     let mut fixture = SudtFixture::new();
     let plugin = if spawn {
         deploy_data2_script(
@@ -151,8 +151,15 @@ pub(super) fn sudt_mint_with_plugin_authority(plugin_name: &str, spawn: bool) ->
         .cell_dep(cell_dep_for_script(&plugin))
         .build();
 
-    fixture
-        .context
-        .verify_tx(&tx, crate::fixtures::MAX_CYCLES)
-        .is_ok()
+    if let Some(code) = error {
+        crate::fixtures::expect_input_type_failure(
+            &fixture.context,
+            &tx,
+            0,
+            &fixture.meta.script,
+            code,
+        );
+    } else {
+        expect_tx_pass(&fixture.context, &tx);
+    }
 }

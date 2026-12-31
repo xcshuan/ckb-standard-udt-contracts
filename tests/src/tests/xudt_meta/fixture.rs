@@ -270,9 +270,6 @@ where
             ExtraCell::Dep { cell_dep } => {
                 builder = builder.cell_dep(cell_dep_for_script(&cell_dep));
             }
-            ExtraCell::CellDep { previous_output } => {
-                builder = builder.cell_dep(cell_dep(previous_output));
-            }
         }
     }
 
@@ -491,9 +488,6 @@ where
             ExtraCell::Dep { cell_dep } => {
                 builder = builder.cell_dep(cell_dep_for_script(&cell_dep));
             }
-            ExtraCell::CellDep { previous_output } => {
-                builder = builder.cell_dep(cell_dep(previous_output));
-            }
         }
     }
 
@@ -690,9 +684,6 @@ pub(super) enum ExtraCell {
     },
     Dep {
         cell_dep: DeployedScript,
-    },
-    CellDep {
-        previous_output: ckb_testtool::ckb_types::packed::OutPoint,
     },
 }
 

@@ -2,32 +2,26 @@ use super::*;
 
 #[test]
 fn sudt_mint_with_dynamic_linking_authority_passes() {
-    assert!(sudt_mint_with_plugin_authority("authority-dl-allow", false));
+    sudt_mint_with_plugin_authority("authority-dl-allow", false, None);
 }
 
 #[test]
 fn sudt_mint_with_dynamic_linking_authority_denies() {
-    assert!(!sudt_mint_with_plugin_authority("authority-dl-deny", false));
+    sudt_mint_with_plugin_authority("authority-dl-deny", false, Some(51));
 }
 
 #[test]
 fn sudt_mint_with_spawn_authority_passes() {
-    assert!(sudt_mint_with_plugin_authority(
-        "authority-spawn-allow",
-        true
-    ));
+    sudt_mint_with_plugin_authority("authority-spawn-allow", true, None);
 }
 
 #[test]
 fn sudt_mint_with_spawn_authority_denies() {
-    assert!(!sudt_mint_with_plugin_authority(
-        "authority-spawn-deny",
-        true
-    ));
+    sudt_mint_with_plugin_authority("authority-spawn-deny", true, Some(51));
 }
 
 #[test]
-fn sudt_mint_requires_mint_authority() {
+fn sudt_tracked_mint_requires_meta_input() {
     let mut fixture = SudtFixture::new();
     let meta_dep = fixture.live_meta_dep(0, false);
     let funding = create_funding_input(&mut fixture.context, &fixture.lock.script, 100_000_000_000);
@@ -82,28 +76,45 @@ fn sudt_mint_allows_visible_meta_with_non_whitelisted_lock() {
 #[test]
 fn sudt_tracked_mint_updates_supply() {
     let mut fixture = SudtFixture::new();
-    let meta_input = fixture.live_meta_input(0, true);
-    let funding = create_funding_input(&mut fixture.context, &fixture.lock.script, 100_000_000_000);
+    for (mint, expected) in [
+        (None, Some(50)),
+        (Some([42; 32]), Some(51)),
+        (Some(fixture.lock.script_hash), None),
+    ] {
+        let meta_input = fixture.live_meta_input_with_authority(0, mint.map(input_lock_authority));
+        let funding =
+            create_funding_input(&mut fixture.context, &fixture.lock.script, 100_000_000_000);
 
-    let tx = TransactionBuilder::default()
-        .input(meta_input)
-        .input(funding)
-        .output(typed_output(
-            &fixture.lock.script,
-            &fixture.meta.script,
-            100_000_000_000,
-        ))
-        .output(typed_output(
-            &fixture.lock.script,
-            &fixture.udt.script,
-            100_000_000_000,
-        ))
-        .output_data(tracked_meta_data(50, Some(fixture.lock.script_hash)).pack())
-        .output_data(udt_amount_bytes(50).pack())
-        .build();
-    let tx = fixture.complete(tx);
+        let tx = TransactionBuilder::default()
+            .input(meta_input)
+            .input(funding)
+            .output(typed_output(
+                &fixture.lock.script,
+                &fixture.meta.script,
+                100_000_000_000,
+            ))
+            .output(typed_output(
+                &fixture.lock.script,
+                &fixture.udt.script,
+                100_000_000_000,
+            ))
+            .output_data(tracked_meta_data(50, mint).pack())
+            .output_data(udt_amount_bytes(50).pack())
+            .build();
+        let tx = fixture.complete(tx);
 
-    expect_tx_pass(&fixture.context, &tx);
+        if let Some(code) = expected {
+            crate::fixtures::expect_input_type_failure(
+                &fixture.context,
+                &tx,
+                0,
+                &fixture.meta.script,
+                code,
+            );
+        } else {
+            expect_tx_pass(&fixture.context, &tx);
+        }
+    }
 }
 
 #[test]

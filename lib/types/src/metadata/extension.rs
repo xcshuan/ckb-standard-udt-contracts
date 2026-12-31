@@ -101,6 +101,12 @@ pub(crate) fn validate_extensions(extensions: &[Extension]) -> Result<(), Error>
 
     let mut prev_key: Option<(u8, [u8; 32])> = None;
     for extension in extensions {
+        if matches!(
+            extension.extension_type,
+            ExtensionType::DynamicLinking | ExtensionType::Spawn
+        ) {
+            super::executable_hash_type(&extension.script)?;
+        }
         let script_hash: [u8; 32] = extension.script.calc_script_hash().unpack();
         let key = (u8::from(extension.extension_type), script_hash);
         if let Some(prev) = prev_key {

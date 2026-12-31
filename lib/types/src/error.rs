@@ -4,6 +4,7 @@ pub enum Error {
     InvalidScriptLocation,
     InvalidScriptShape,
     InvalidScriptHash,
+    InvalidScriptHashType,
     InvalidConfigFlags,
     InvalidSupply,
     MaxSupplyRequiresTracking,

@@ -262,12 +262,45 @@ fn sudt_mint_cannot_assign_an_absent_editor() {
 }
 
 #[test]
-fn sudt_role_changes_use_only_the_input_admin() {
+fn sudt_business_roles_can_transfer_or_clear_only_without_admin() {
+    for mint in [false, true] {
+        for clear in [false, true] {
+            for governed in [false, true] {
+                let (context, tx) = update_meta_tx_with_data(|lock_hash, _| {
+                    let mut meta = SudtMeta::from_slice(&tracked_meta_data(0)).unwrap();
+                    meta.admin_authority = governed.then(|| input_lock_authority([44; 32]));
+                    let mut data = |role| {
+                        if mint {
+                            meta.mint_authority = role;
+                        } else {
+                            meta.metadata_authority = role;
+                        }
+                        meta.to_bytes().unwrap().into()
+                    };
+                    (
+                        data(Some(input_lock_authority(lock_hash))),
+                        data((!clear).then(|| input_lock_authority([42; 32]))),
+                    )
+                });
+                if governed {
+                    expect_tx_fail_with_code(&context, &tx, "error code 51");
+                } else {
+                    expect_tx_pass(&context, &tx);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn sudt_admin_changes_use_only_the_input_admin() {
     for (before, after, err) in [
         (1, 2, None),
         (2, 1, Some("error code 51")),
         (0, 1, Some("error code 50")),
-        (1, 0, Some("error code 53")),
+        (1, 0, None),
+        (2, 0, Some("error code 51")),
+        (1, 1, None),
     ] {
         let (context, tx) = update_meta_tx_with_data(|lock_hash, _| {
             let data = |role| {

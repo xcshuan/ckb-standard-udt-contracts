@@ -80,6 +80,23 @@ pub fn expect_tx_pass(context: &Context, tx: &TransactionView) {
     verify_and_dump_failed_tx(context, tx, MAX_CYCLES).expect("tx should pass");
 }
 
+pub fn expect_input_type_failure(
+    context: &Context,
+    tx: &TransactionView,
+    index: usize,
+    script: &Script,
+    code: i8,
+) {
+    use ckb_testtool::ckb_script::{ScriptError, TransactionScriptError};
+    let err = verify_and_dump_failed_tx(context, tx, MAX_CYCLES).expect_err("tx should fail");
+    let expected = ScriptError::validation_failure(script, code).input_type_script(index);
+    assert_eq!(
+        err.root_cause().downcast_ref::<TransactionScriptError>(),
+        Some(&expected),
+        "{err}"
+    );
+}
+
 pub fn expect_tx_fail_with_code(context: &Context, tx: &TransactionView, code_marker: &str) {
     match verify_and_dump_failed_tx(context, tx, MAX_CYCLES) {
         Ok(_) => panic!("tx should fail with code marker `{code_marker}`"),

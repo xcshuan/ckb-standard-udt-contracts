@@ -160,10 +160,11 @@ Owns:
 
 - sUDT amount conservation;
 - mint detection;
-- protocol burn detection;
-- user destruction detection;
-- mint authority for mint and protocol burn;
-- supply coordination with visible sUDT metadata.
+- untracked mint authorization after creation;
+- metadata input checks for subsequent tracked mint.
+
+A decrease passes the sUDT amount check. When a tracked Meta is consumed,
+sUDT Meta validates the decrease and requires the input Mint role.
 
 Does not own:
 
@@ -337,13 +338,27 @@ the output cannot authorize that transaction. One descriptor can hold multiple r
 - `access_authority` enables, disables and switches lists, maintains entries,
   and splits and merges shards. Only the admin can toggle the global pause.
 
-A handover needs the outgoing admin alone. A configured admin cannot be
-cleared (53). Omitting admin at creation fixes the roles and prevents
-metadata reclamation. In that case xUDT requires no access authority, no
-active list and no pause at creation. Starting paused requires the output
-admin. Starting with an active list requires the output access authority.
-Changing both pause and list mode requires both roles. An admin can pause
-or resume with no access role. See [role rules](docs/authority-design.md).
+The input admin alone may rotate or clear Admin and assign, replace or
+revoke business roles. A missing admin proof never delegates that power.
+If the input has no admin, each existing business role can transfer or
+clear itself. Changing several roles requires every affected input role.
+Recipients need no separate approval. An empty role stays empty without
+an admin. A role transfer and a business operation in one transaction
+both use the original authorities.
+
+Omitting or clearing Admin is irreversible. It freezes extensions and pause
+state and prevents unchanged Meta spends and reclamation. Renouncing while
+paused prevents any future resume. Without Admin, clearing Access while
+a list is active leaves that policy permanently in force.
+
+xUDT may have Access without an admin. Starting with an active list requires
+output Access authorization and full-domain outputs. Starting paused requires
+output Admin authorization. Updates check each affected input role, including
+when roles change in the same transaction. See [role rules](docs/authority-design.md).
+
+DynamicLinking and Spawn authorities and extensions accept only Data (0),
+Type (1), Data1 (2) and Data2 (4). Metadata validation checks these bytes
+before storage. Verify code availability and behavior separately.
 
 
 Holder destruction without a metadata input requires no mint authority.
@@ -365,10 +380,11 @@ When `CONFIG_SUPPLY_TRACKED` is set:
 - metadata-only transactions must not change supply unless matching token cells
   are present.
 
-Negative token deltas are classified by metadata participation. If the
-transaction consumes the token's metadata input cell, the token script must
-treat the negative delta as protocol burn and require `mint_authority`. If no
-metadata input cell is consumed, the negative delta is user destruction.
+A negative delta with a tracked Meta input is a protocol burn. The Meta
+script checks the delta and requires Mint. Otherwise it is holder destruction
+and does not restore tracked minting capacity. For xUDT, a positive remaining
+output sum still triggers transfer checks. A zero output sum can bypass those
+checks even when zero-amount token outputs exist.
 
 Both token and metadata scripts participate. Do not try to make only one side
 responsible for tracked supply.
@@ -384,6 +400,12 @@ interpretation time:
 Access-mode transitions belong to `xudt-meta`.
 
 Shard lifecycle belongs to `access-list`.
+
+For live inputs, `access-list` reads the 80-byte header, checks the total
+length, entry count and range, and joins adjacent intervals. Each live input
+already passed the same type script's full checks when created. Every output
+is checked in full, including entry bounds, strict ordering and uniqueness.
+Keep this invariant when changing script identity or deployment policy.
 
 Ordinary shard updates can be local. Do not require full-domain inputs and
 outputs for normal insert/delete/split/merge updates. Full-domain requirements

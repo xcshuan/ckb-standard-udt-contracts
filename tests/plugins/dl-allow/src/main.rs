@@ -15,8 +15,12 @@ ckb_std::entry!(program_entry);
 // and the buddy-alloc alloc implementation.
 ckb_std::default_alloc!(16384, 1258306, 64);
 
+/// # Safety
+/// `ext_data_ptr` must be non-null even when `ext_data_len` is zero.
+/// The slice must cover initialized, readable bytes in one allocation, remain
+/// unmodified during the call, and have length at most `isize::MAX`.
 #[unsafe(no_mangle)]
-pub extern "C" fn udt_validate(
+pub unsafe extern "C" fn udt_validate(
     _script_hash: *const u8,
     _op_type: u8,
     _ext_index: u8,

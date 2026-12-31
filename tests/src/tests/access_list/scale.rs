@@ -127,7 +127,7 @@ fn measure_mixed_depth_global_operations() {
     }
 }
 
-// Input data is fetched by outpoint. This exceeds the script heap in aggregate.
+// Input payloads exceed the script heap in aggregate. Only their headers are needed.
 #[test]
 fn measure_dense_removal() {
     let shards: Vec<_> = (0..16u8)

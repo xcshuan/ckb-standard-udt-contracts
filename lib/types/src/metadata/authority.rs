@@ -59,6 +59,7 @@ impl Authority {
             }
             AuthorityType::DynamicLinking | AuthorityType::Spawn => {
                 let script = self.script.as_ref().ok_or(Error::InvalidScriptShape)?;
+                super::executable_hash_type(script)?;
                 let script_hash: [u8; 32] = script.calc_script_hash().unpack();
                 if script_hash != self.script_hash {
                     return Err(Error::InvalidScriptHash);

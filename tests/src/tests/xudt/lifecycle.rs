@@ -102,7 +102,11 @@ fn xudt_paused_allows_user_destruction() {
     let mut fixture = XudtFixture::new();
     let udt_input = fixture.live_udt_input(100);
 
-    let tx = TransactionBuilder::default().input(udt_input).build();
+    let meta = fixture.live_meta_dep(CONFIG_PAUSED, 0, true);
+    let tx = TransactionBuilder::default()
+        .input(udt_input)
+        .cell_dep(cell_dep(meta.previous_output()))
+        .build();
     let tx = fixture.complete(tx);
 
     expect_tx_pass(&fixture.context, &tx);

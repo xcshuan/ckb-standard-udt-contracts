@@ -164,6 +164,39 @@ fn authority_enforces_type_shape_and_hash() {
 }
 
 #[test]
+fn executable_descriptors_use_the_runtime_hash_type_set() {
+    for value in 0..=u8::MAX {
+        let script = build_script(1).as_builder().hash_type(value).build();
+        let expected = match value {
+            0 => Ok(ScriptHashType::Data),
+            1 => Ok(ScriptHashType::Type),
+            2 => Ok(ScriptHashType::Data1),
+            4 => Ok(ScriptHashType::Data2),
+            _ => Err(Error::InvalidScriptHashType),
+        };
+        assert_eq!(executable_hash_type(&script), expected);
+        for authority_type in [AuthorityType::DynamicLinking, AuthorityType::Spawn] {
+            let role = Authority {
+                authority_type,
+                script_hash: script.calc_script_hash().unpack(),
+                script: Some(script.clone()),
+            };
+            assert_eq!(role.validate(), expected.map(|_| ()));
+        }
+        for extension_type in [ExtensionType::DynamicLinking, ExtensionType::Spawn] {
+            let ext = Extension {
+                extension_type,
+                script: script.clone(),
+            };
+            assert_eq!(
+                super::extension::validate_extensions(&[ext]),
+                expected.map(|_| ())
+            );
+        }
+    }
+}
+
+#[test]
 fn extension_type_encoding_matches_authority_order() {
     let cases = [
         (0, ExtensionType::InputLock),

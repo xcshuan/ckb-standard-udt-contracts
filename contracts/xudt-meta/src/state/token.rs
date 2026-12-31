@@ -21,11 +21,6 @@ pub fn validate_create(output_meta: &XudtMeta, meta_type_hash: &[u8; 32]) -> Res
         return Err(Error::InvalidSupply);
     }
 
-    // Preserve the creation policy for assets with no role recovery.
-    if output_meta.admin_authority.is_none() && output_meta.access_authority.is_some() {
-        return Err(Error::AuthorityMissing);
-    }
-
     // No input Meta exists at creation. Check each requested operation
     // against its output role, reusing a proof if one account holds both.
     let mut verifier = AuthorityVerifier::new();

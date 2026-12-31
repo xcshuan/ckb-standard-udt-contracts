@@ -40,21 +40,20 @@ pub fn validate_update(
         }
     }
 
-    if input.admin_authority.is_some() && output.admin_authority.is_none() {
-        return Err(Error::AdminRemoval);
-    }
-
-    // Check each affected role against the input. A new authority cannot
-    // approve its own appointment or exercise it during this transaction.
     let mut verifier = AuthorityVerifier::new();
-    let roles_changed = input.admin_authority != output.admin_authority
-        || input.mint_authority != output.mint_authority
-        || input.metadata_authority != output.metadata_authority;
-    if roles_changed || input == output {
-        verifier
-            .require(input.admin_authority.as_ref())
-            .map_err(map_script_error)?;
+    let admin = input.admin_authority.as_ref();
+    if input.admin_authority != output.admin_authority || input == output {
+        verifier.require(admin).map_err(map_script_error)?;
     }
+    verifier
+        .require_role_changes(
+            admin,
+            &[
+                (&input.mint_authority, &output.mint_authority),
+                (&input.metadata_authority, &output.metadata_authority),
+            ],
+        )
+        .map_err(map_script_error)?;
 
     if input.name != output.name
         || input.symbol != output.symbol

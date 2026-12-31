@@ -5,16 +5,16 @@ use alloc::vec::Vec;
 use alloc::{ffi::CString, string::String};
 #[cfg(target_arch = "riscv64")]
 use core::ffi::CStr;
+#[cfg(target_arch = "riscv64")]
+use standard_udt_types::metadata::executable_hash_type;
 
 use ckb_std::{
     ckb_constants::Source,
-    ckb_types::prelude::*,
     error::SysError,
     high_level::{load_cell_lock_hash, load_cell_type_hash},
 };
 #[cfg(target_arch = "riscv64")]
 use ckb_std::{
-    ckb_types::{core::ScriptHashType, packed::Script},
     dynamic_loading_c_impl::{CKBDLContext, Symbol},
     high_level::spawn_cell,
     syscalls::wait,
@@ -62,6 +62,21 @@ impl AuthorityVerifier {
             Ok(false) => Err(ScriptError::AuthorityFailed),
             Err(error) => Err(error),
         }
+    }
+
+    /// For each changed business role, select the input admin if configured,
+    /// otherwise its previous holder. A failed admin proof never falls back.
+    pub fn require_role_changes(
+        &mut self,
+        input_admin: Option<&Authority>,
+        roles: &[(&Option<Authority>, &Option<Authority>)],
+    ) -> Result<(), ScriptError> {
+        for (before, after) in roles {
+            if before != after {
+                self.require(input_admin.or(before.as_ref()))?;
+            }
+        }
+        Ok(())
     }
 
     pub fn require_with_fallback(
@@ -117,28 +132,9 @@ impl AuthorityVerifier {
 }
 
 fn validate_authority_shape(authority: &Authority) -> Result<(), ScriptError> {
-    match authority.authority_type {
-        AuthorityType::InputLock | AuthorityType::InputType | AuthorityType::OutputType
-            if authority.script.is_none() =>
-        {
-            Ok(())
-        }
-        AuthorityType::DynamicLinking | AuthorityType::Spawn => {
-            let script = authority
-                .script
-                .as_ref()
-                .ok_or(ScriptError::InvalidAuthority)?;
-            let script_hash: [u8; 32] = script.calc_script_hash().unpack();
-            if script_hash == authority.script_hash {
-                Ok(())
-            } else {
-                Err(ScriptError::InvalidAuthority)
-            }
-        }
-        AuthorityType::InputLock | AuthorityType::InputType | AuthorityType::OutputType => {
-            Err(ScriptError::InvalidAuthority)
-        }
-    }
+    authority
+        .validate()
+        .map_err(|_| ScriptError::InvalidAuthority)
 }
 
 pub fn has_input_lock_hash(lock_hash: &[u8; 32]) -> Result<bool, ScriptError> {
@@ -200,7 +196,10 @@ fn run_dynamic_linking_authority(authority: &Authority) -> Result<bool, ScriptEr
     let code_hash = script.code_hash().raw_data();
     let mut context = unsafe { CKBDLContext::<[u8; 128 * 1024]>::new() };
     let library = context
-        .load_by(&code_hash, script_hash_type(script)?)
+        .load_by(
+            &code_hash,
+            executable_hash_type(script).map_err(|_| ScriptError::InvalidAuthority)?,
+        )
         .map_err(|_| ScriptError::AuthorityFailed)?;
     let args = script.args().raw_data();
 
@@ -232,8 +231,13 @@ fn run_spawn_authority(authority: &Authority) -> Result<bool, ScriptError> {
         .map_err(|_| ScriptError::InvalidAuthority)?;
     let args: [&CStr; 2] = [authority_hash.as_c_str(), script_args.as_c_str()];
 
-    let pid = spawn_cell(&code_hash, script_hash_type(script)?, &args, &[])
-        .map_err(|_| ScriptError::AuthorityFailed)?;
+    let pid = spawn_cell(
+        &code_hash,
+        executable_hash_type(script).map_err(|_| ScriptError::InvalidAuthority)?,
+        &args,
+        &[],
+    )
+    .map_err(|_| ScriptError::AuthorityFailed)?;
     let exit_code = wait(pid).map_err(|_| ScriptError::AuthorityFailed)?;
 
     Ok(exit_code == 0)
@@ -242,18 +246,6 @@ fn run_spawn_authority(authority: &Authority) -> Result<bool, ScriptError> {
 #[cfg(not(target_arch = "riscv64"))]
 fn run_spawn_authority(_authority: &Authority) -> Result<bool, ScriptError> {
     Err(ScriptError::AuthorityFailed)
-}
-
-#[cfg(target_arch = "riscv64")]
-fn script_hash_type(script: &Script) -> Result<ScriptHashType, ScriptError> {
-    let value: u8 = script.hash_type().into();
-    match value {
-        0 => Ok(ScriptHashType::Data),
-        1 => Ok(ScriptHashType::Type),
-        2 => Ok(ScriptHashType::Data1),
-        4 => Ok(ScriptHashType::Data2),
-        _ => Err(ScriptError::InvalidAuthority),
-    }
 }
 
 #[cfg(target_arch = "riscv64")]
@@ -274,6 +266,7 @@ mod tests {
         bytes::Bytes,
         core::ScriptHashType,
         packed::{Byte32, Script},
+        prelude::*,
     };
     use standard_udt_types::metadata::AuthorityType;
 
@@ -431,6 +424,28 @@ mod tests {
         let mut verifier = AuthorityVerifier::with_checker(|_| Ok(true));
 
         assert_eq!(verifier.require(None), Err(ScriptError::AuthorityMissing));
+    }
+
+    #[test]
+    fn business_role_changes_select_only_the_input_controller() {
+        let signer = Some(valid_input_lock_authority([1; 32]));
+        let other = Some(valid_input_lock_authority([2; 32]));
+        let mut verifier = AuthorityVerifier::with_checker(|role| Ok(role.script_hash == [1; 32]));
+        for (admin, before, after, result) in [
+            (&signer, &None, &other, Ok(())),
+            (&other, &signer, &None, Err(ScriptError::AuthorityFailed)),
+            (&other, &signer, &other, Err(ScriptError::AuthorityFailed)),
+            (&None, &signer, &other, Ok(())),
+            (&None, &signer, &None, Ok(())),
+            (&None, &other, &signer, Err(ScriptError::AuthorityFailed)),
+            (&None, &None, &signer, Err(ScriptError::AuthorityMissing)),
+            (&None, &other, &other, Ok(())),
+        ] {
+            assert_eq!(
+                verifier.require_role_changes(admin.as_ref(), &[(before, after)]),
+                result
+            );
+        }
     }
 
     #[test]

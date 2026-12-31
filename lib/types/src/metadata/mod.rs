@@ -1,3 +1,8 @@
+#[cfg(feature = "no-std")]
+use ckb_std::ckb_types::{core::ScriptHashType, packed::Script};
+#[cfg(all(feature = "std", not(feature = "no-std")))]
+use ckb_types::{core::ScriptHashType, packed::Script};
+
 mod access_list;
 mod authority;
 mod codec;
@@ -19,3 +24,14 @@ pub use config::{
 };
 pub use extension::{Extension, ExtensionType};
 pub use token::{SudtMeta, XudtMeta};
+
+/// Keep metadata validation and both executable plugin loaders in sync.
+pub fn executable_hash_type(script: &Script) -> Result<ScriptHashType, crate::error::Error> {
+    match u8::from(script.hash_type()) {
+        0 => Ok(ScriptHashType::Data),
+        1 => Ok(ScriptHashType::Type),
+        2 => Ok(ScriptHashType::Data1),
+        4 => Ok(ScriptHashType::Data2),
+        _ => Err(crate::error::Error::InvalidScriptHashType),
+    }
+}

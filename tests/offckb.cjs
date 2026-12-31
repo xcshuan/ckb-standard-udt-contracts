@@ -9,27 +9,32 @@ const ccc = require('@ckb-ccc/core')
 const cli = path.dirname(require.resolve('@offckb/cli/package.json'))
 const genesis = '0xd4cef48181d67b02e518b4628aa094f6f48396e2b417d78fbe652a2e816bbf3d'
 const url = 'http://127.0.0.1:19141'
+// Run the same signed workloads on the two releases for cycle comparisons.
+const compareShards = process.argv.includes('--compare-shards')
 const m = ccc.mol
-const auth = m.option(m.table({ kind: m.Uint8, hash: m.Byte32, script: m.option(ccc.Script) }))
-const common = {
-  flags: m.Uint8,
-  decimals: m.Uint8,
-  supply: m.Uint128LE,
-  cap: m.option(m.Uint128LE),
-  admin: auth,
-  mint: auth,
-  editor: auth,
+function metaCodecs(script) {
+  const auth = m.option(m.table({ kind: m.Uint8, hash: m.Byte32, script: m.option(script) }))
+  const common = {
+    flags: m.Uint8,
+    decimals: m.Uint8,
+    supply: m.Uint128LE,
+    cap: m.option(m.Uint128LE),
+    admin: auth,
+    mint: auth,
+    editor: auth,
+  }
+  const display = { name: m.Bytes, symbol: m.Bytes, uri: m.Bytes, extra: m.Bytes }
+  return {
+    sudt: m.table({ ...common, ...display }),
+    xudt: m.table({
+      ...common,
+      access: auth,
+      extensions: m.vector(m.table({ kind: m.Uint8, script })),
+      ...display,
+    }),
+  }
 }
-const display = { name: m.Bytes, symbol: m.Bytes, uri: m.Bytes, extra: m.Bytes }
-const codecs = {
-  sudt: m.table({ ...common, ...display }),
-  xudt: m.table({
-    ...common,
-    access: auth,
-    extensions: m.vector(m.table({ kind: m.Uint8, script: ccc.Script })),
-    ...display,
-  }),
-}
+const codecs = metaCodecs(ccc.Script)
 const shard = m.table({ range: m.struct({ start: m.Byte32, end: m.Byte32 }), entries: m.Byte32Vec })
 const key = (n) => '0x' + n.toString(16).padStart(64, '0')
 const max = (1n << 256n) - 1n
@@ -221,7 +226,7 @@ async function run() {
     let meta = script(name + '-meta', ccc.hashTypeId(tx.inputs[0], 0))
     const token = script(name, meta.hash())
     let list = script('access-list', meta.hash())
-    const addMeta = (tx, supply, flags = 1) =>
+    const addMeta = (tx, supply, flags = 1, patch = {}) =>
       tx.addOutput(
         { lock, type: meta },
         codec.encode({
@@ -237,6 +242,7 @@ async function run() {
           cap: 100n,
           admin: { kind: 0, hash: owner.hash() },
           access: name === 'xudt' ? { kind: 0, hash: recipient.hash() } : undefined,
+          ...patch,
         }),
       )
     const addTokens = (tx, n, lock = owner) =>
@@ -246,6 +252,24 @@ async function run() {
     addTokens(tx, 10n, recipient)
     let [state, holding, gift] = await send(name + ' initial 100', tx)
     assert.equal(codec.decode(state.outputData).cap, 100n)
+
+    // Encode unsupported hash types without the SDK normalizing the byte.
+    // The authority hash matches the exact bytes, isolating the hash-type check.
+    const rawScript = m.table({ codeHash: m.Byte32, hashType: m.Uint8, args: m.Bytes })
+    const rawCodec = metaCodecs(rawScript)[name]
+    const invalid = { codeHash: lock.codeHash, hashType: 3, args: '0x' }
+    const badRole = { kind: 4, hash: ccc.hashCkb(rawScript.encode(invalid)), script: invalid }
+    const invalidUpdates = [['admin', { admin: badRole }]]
+    if (name === 'xudt')
+      invalidUpdates.push(['extension', { extensions: [{ kind: 3, script: invalid }] }])
+    for (const [field, patch] of invalidUpdates) {
+      tx = await make()
+      tx.addInput(state)
+      const current = codec.decode(state.outputData)
+      assert.equal(ccc.hexFrom(rawCodec.encode(current)), state.outputData)
+      tx.addOutput({ lock, type: meta }, rawCodec.encode({ ...current, ...patch }))
+      await send(name + ' invalid ' + field + ' hash type', tx, 30)
+    }
 
     // Even the issuer cannot change precision on an otherwise valid update.
     tx = await make()
@@ -278,7 +302,7 @@ async function run() {
       tx = await make()
       tx.addInput(state)
       tx.addInput(holding)
-      addMeta(tx, supply)
+      tx.addOutput({ lock, type: meta }, codec.encode({ ...codec.decode(state.outputData), supply }))
       addTokens(tx, balance)
       const cells = await send(name + ' ' + label, tx)
       state = cells[0]
@@ -302,18 +326,22 @@ async function run() {
         await change('rotate to Bob', alice, { admin: newAdmin })
         await change('old admin still mint', alice, { admin: oldAdmin }, 51)
         await change('admin cannot issue', bob, { supply: 91n }, 51, true)
-        await change('remove admin', bob, { admin: undefined }, 53)
+        await change('unauthorized renunciation', alice, { admin: undefined }, 51)
+        await change('mint cannot transfer under admin', alice, { mint: newAdmin }, 51)
+        await change('mint cannot resign under admin', alice, { mint: undefined }, 51)
         await change('revoke mint', bob, { mint: undefined })
         await change('revoked mint', alice, { supply: 91n }, 50, true)
         await change('appoint and issue', bob, { mint: newAdmin, supply: 91n }, 50, true)
         await change('restore mint', bob, { mint: oldAdmin })
         await change('rotate back', bob, { admin: oldAdmin })
+        if (name === 'sudt') {
+          await change('renounce admin', alice, { admin: undefined })
+          await change('cannot restore admin', alice, { admin: oldAdmin }, 50)
+        }
       }
     }
-    if (name === 'sudt') continue
-
-    // Alice holds Admin and Mint. Only Bob holds Access.
-    assert.equal(codec.decode(state.outputData).access.hash, recipient.hash())
+    const aliceRole = { kind: 0, hash: owner.hash() }
+    const bobRole = { kind: 0, hash: recipient.hash() }
     async function configure(label, signer, patch, fail) {
       const update = await make(signer)
       update.addInput(state)
@@ -324,6 +352,19 @@ async function run() {
       const cells = await send(label, update, fail, signer)
       if (!fail) state = cells[0]
     }
+    if (name === 'sudt') {
+      if (!compareShards) {
+        await configure('sudt mint transfer', alice, { mint: bobRole })
+        await configure('sudt old mint cannot resign', alice, { mint: undefined }, 51)
+        await configure('sudt mint resign', bob, { mint: undefined })
+        await configure('sudt cannot restore mint', bob, { mint: bobRole }, 50)
+      }
+      continue
+    }
+
+    // Alice holds Admin and Mint. Only Bob holds Access.
+    assert.equal(codec.decode(state.outputData).access.hash, recipient.hash())
+    await configure('access cannot resign under admin', bob, { access: undefined }, 51)
     await configure('access cannot pause', bob, { flags: 9 }, 51)
     await configure('admin pause', alice, { flags: 9 })
     await transfer('paused transfer', [], 45)
@@ -454,7 +495,7 @@ async function run() {
       const tx = await make(signer)
       tx.addInput(state)
       live.forEach((cell) => tx.addInput(cell))
-      addMeta(tx, 100n, flags)
+      tx.addOutput({ lock, type: meta }, codec.encode({ ...codec.decode(state.outputData), flags }))
       for (const data of parts) tx.addOutput({ lock, type: list }, data)
       const cells = await send(label, tx, fail, signer)
       if (fail) return
@@ -479,6 +520,41 @@ async function run() {
     assert.deepEqual(shard.decode(live[0].outputData).entries, dense)
     await mode('disable 4096 entries', 1, [])
 
+    // Mirror the dense debug workload on a signed chain. Populate two shards
+    // per transaction, then consume all 40,960 entries in a single disable.
+    const partitions = Array.from({ length: 16 }, (_, i) => ({
+      start: key(BigInt(i) << 252n),
+      end: key((BigInt(i + 1) << 252n) - 1n),
+    }))
+    await mode('enable 16 empty', 3, partitions.map((range) => shard.encode({ range, entries: [] })))
+    for (let i = 0; i < partitions.length; i += 2) {
+      tx = await make(bob)
+      dep(tx, state.outPoint)
+      for (const index of [i, i + 1]) {
+        tx.addInput(live[index])
+        const range = partitions[index]
+        const keys = Array.from({ length: 2560 }, (_, j) => key(BigInt(range.start) + BigInt(j)))
+        tx.addOutput({ lock, type: list }, shard.encode({ range, entries: keys }))
+      }
+      const filled = await send('fill pair ' + i / 2, tx, undefined, bob)
+      live.splice(i, 2, ...filled.slice(0, 2))
+    }
+    assert.equal(live.reduce((n, cell) => n + shard.decode(cell.outputData).entries.length, 0), 40960)
+    await mode('disable 40960 entries', 1, [])
+
+    await mode('enable before renunciation', 3, [whole])
+    await configure('pause before renunciation', alice, { flags: 11 })
+    await configure('renounce while paused', alice, { admin: undefined })
+    await configure('cannot restore admin', alice, { admin: { kind: 0, hash: owner.hash() } }, 50)
+    await configure('cannot resume', alice, { flags: 3 }, 50)
+    await mode('retained access disables list', 9, [])
+    assert.equal(codec.decode(state.outputData).admin, undefined)
+    tx = await make()
+    tx.addInput(holding)
+    dep(tx, state.outPoint)
+    tx.addOutput({ lock: owner }, '0x')
+    await send('paused holder destruction', tx)
+
     // A distinct zero-supply asset can reclaim both metadata and its active list.
     tx = await make(bob)
     meta = script(name + '-meta', ccc.hashTypeId(tx.inputs[0], 0))
@@ -493,8 +569,51 @@ async function run() {
       if (signer === bob) await send('access cannot reclaim meta', tx, 51, bob)
       else await send('destroy with 257', tx)
     }
+
+    tx = await make(bob)
+    meta = script(name + '-meta', ccc.hashTypeId(tx.inputs[0], 0))
+    list = script('access-list', meta.hash())
+    addMeta(tx, 0n, 3, { admin: undefined })
+    tx.addOutput({ lock, type: list }, whole)
+    const [adminless, root] = await send('create active list without admin', tx, undefined, bob)
+    state = adminless
+    live = [root]
+    await mode('access disables list without admin', 1, [])
+    tx = await make(bob)
+    tx.addInput(state)
+    tx.addOutput({ lock: recipient }, '0x')
+    await send('no admin cannot reclaim', tx, 50, bob)
+    if (compareShards) continue
+
+    // Mint belongs to Alice, Access to Bob. A combined change needs both.
+    await configure('mint cannot take access', alice, { mint: undefined, access: aliceRole }, 51)
+    await configure('access cannot take mint', bob, { mint: bobRole, access: undefined }, 51)
+    await configure('access transfer', bob, { access: aliceRole })
+    await mode('old access cannot enable', 3, [whole], bob, 51)
+    await mode('new access enables', 3, [whole], alice)
+    await mode('new access disables', 1, [], alice)
+    await configure('mint and access resign together', alice, { mint: undefined, access: undefined })
+    await configure('cannot restore access', alice, { access: aliceRole }, 50)
+    await configure('cannot restore mint', alice, { mint: aliceRole }, 50)
+
+    // A separate asset starts with Admin and a delegated editor.
+    tx = await make()
+    meta = script(name + '-meta', ccc.hashTypeId(tx.inputs[0], 0))
+    addMeta(tx, 0n, 1, { editor: bobRole })
+    const [editable] = await send('create with delegated editor', tx)
+    state = editable
+    await configure('editor cannot resign under admin', bob, { editor: undefined }, 51)
+    await configure('admin leaves editor in place', alice, { admin: undefined })
+    await configure('new editor cannot authorize own appointment', alice, {
+      editor: aliceRole, name: '0x41',
+    }, 51)
+    await configure('outgoing editor transfers and edits', bob, { editor: aliceRole, name: '0x42' })
+    await configure('old editor cannot edit', bob, { name: '0x43' }, 51)
+    await configure('new editor edits', alice, { name: '0x43' })
+    await configure('editor resigns', alice, { editor: undefined })
+    await configure('cannot restore editor', alice, { editor: bobRole }, 50)
   }
-  console.log('OffCKB PASS')
+  console.log(compareShards ? 'OffCKB comparison PASS' : 'OffCKB PASS')
 }
 
 start().catch((e) => {

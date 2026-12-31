@@ -1,6 +1,51 @@
 use super::*;
 
 #[test]
+fn shard_headers_are_checked_on_both_sides() {
+    let valid = full_domain_shard(vec![entry(1)]);
+    let mut wrong_count = valid.to_vec();
+    wrong_count[76] = 2;
+    let mut reversed = valid.to_vec();
+    reversed[12] = 1;
+    reversed[44] = 0;
+    for invalid in [valid.slice(..79), wrong_count.into(), reversed.into()] {
+        for (input, output) in [(invalid.clone(), valid.clone()), (valid.clone(), invalid)] {
+            let case =
+                access_list_update_tx(CONFIG_ACCESS_ENABLED, true, vec![input], vec![output]);
+            expect_tx_fail_with_code(&case.context, &case.tx, "error code 60");
+        }
+    }
+}
+
+#[test]
+fn shard_entries_are_scanned_only_on_output() {
+    let valid = custom_shard([0; 32], prefix_end(0x7f), vec![entry(1), entry(2)]);
+    for second in [entry(1), entry(0), prefix_entry(0x80)] {
+        // Keep the header intact. Duplicate, unsorted and out-of-range entries
+        // must never become live through this type script.
+        let mut raw = valid.to_vec();
+        raw[112..144].copy_from_slice(&second);
+        let invalid = Bytes::from(raw);
+        let write = access_list_update_tx(
+            CONFIG_ACCESS_ENABLED,
+            true,
+            vec![valid.clone()],
+            vec![invalid.clone()],
+        );
+        expect_tx_fail_with_code(&write.context, &write.tx, "error code 60");
+
+        // Only the mock context can inject this input. It isolates the header-only read.
+        let read = access_list_update_tx(
+            CONFIG_ACCESS_ENABLED,
+            true,
+            vec![invalid],
+            vec![valid.clone()],
+        );
+        expect_tx_pass(&read.context, &read.tx);
+    }
+}
+
+#[test]
 fn access_list_whitelist_allows_same_range_insert_delete() {
     let case = access_list_transition_tx(
         CONFIG_ACCESS_ENABLED | CONFIG_ACCESS_WHITELIST,

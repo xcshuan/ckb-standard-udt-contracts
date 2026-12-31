@@ -8,7 +8,7 @@ use core::ffi::CStr;
 #[cfg(target_arch = "riscv64")]
 use ckb_std::{
     ckb_constants::Source,
-    ckb_types::{core::ScriptHashType, prelude::*},
+    ckb_types::prelude::*,
     dynamic_loading_c_impl::{CKBDLContext, Symbol},
     error::SysError,
     high_level::{load_cell_lock_hash, load_cell_type_hash, spawn_cell},
@@ -20,7 +20,7 @@ use crate::meta;
 use crate::{error::Error, validation::Operation};
 use standard_udt_types::metadata::Extension;
 #[cfg(target_arch = "riscv64")]
-use standard_udt_types::metadata::ExtensionType;
+use standard_udt_types::metadata::{ExtensionType, executable_hash_type};
 
 #[cfg(target_arch = "riscv64")]
 type ExtensionFn = unsafe extern "C" fn(*const u8, u8, u8, *const u8, usize, u8) -> i8;
@@ -122,7 +122,10 @@ fn run_dynamic_linking_extension(
     let code_hash = script.code_hash().raw_data();
     let mut context = unsafe { CKBDLContext::<[u8; 128 * 1024]>::new() };
     let library = context
-        .load_by(&code_hash, script_hash_type(script)?)
+        .load_by(
+            &code_hash,
+            executable_hash_type(script).map_err(|_| Error::InvalidMetaData)?,
+        )
         .map_err(|_| Error::ExtensionFailed)?;
     let ext_data = script.args().raw_data();
 
@@ -171,25 +174,18 @@ fn run_spawn_extension(
         checked.as_c_str(),
     ];
 
-    let pid = spawn_cell(&code_hash, script_hash_type(script)?, &args, &[])
-        .map_err(|_| Error::ExtensionFailed)?;
+    let pid = spawn_cell(
+        &code_hash,
+        executable_hash_type(script).map_err(|_| Error::InvalidMetaData)?,
+        &args,
+        &[],
+    )
+    .map_err(|_| Error::ExtensionFailed)?;
     let exit_code = wait(pid).map_err(|_| Error::ExtensionFailed)?;
     if exit_code == 0 {
         Ok(())
     } else {
         Err(Error::ExtensionFailed)
-    }
-}
-
-#[cfg(target_arch = "riscv64")]
-fn script_hash_type(script: &ckb_std::ckb_types::packed::Script) -> Result<ScriptHashType, Error> {
-    let value: u8 = script.hash_type().into();
-    match value {
-        0 => Ok(ScriptHashType::Data),
-        1 => Ok(ScriptHashType::Type),
-        2 => Ok(ScriptHashType::Data1),
-        4 => Ok(ScriptHashType::Data2),
-        _ => Err(Error::InvalidMetaData),
     }
 }
 

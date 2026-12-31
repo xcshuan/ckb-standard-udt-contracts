@@ -60,10 +60,9 @@ Token type scripts own:
 
 - input and output amount conservation;
 - mint detection;
-- protocol burn detection;
-- user destruction detection;
+- protocol burn and holder destruction classification for xUDT;
 - untracked-supply mint authority checks;
-- tracked-supply metadata participation checks for mint and protocol burn;
+- tracked-supply metadata participation checks for subsequent mint;
 - access checks for xUDT;
 - extension execution for xUDT.
 
@@ -122,7 +121,8 @@ authority descriptors and enforced by the type scripts.
 Consuming an existing metadata or AccessList cell requires authority even when
 the output data is unchanged. A no-op state-cell update is still an unlock of
 governed state. The scripts therefore do not rely on capacity preservation or
-lock script ownership to protect the state cell.
+lock script ownership to protect the state cell. The transaction builder may
+redistribute available capacity, subject to ordinary CKB transaction rules.
 
 To make that ownership boundary explicit, newly produced metadata and AccessList
 state cells must use an always-success lock. The accepted production lock is
@@ -167,7 +167,7 @@ The config flags are small, explicit state bits.
 CONFIG_SUPPLY_TRACKED    supply is tracked in metadata
 CONFIG_ACCESS_ENABLED    xUDT AccessList checks are active
 CONFIG_ACCESS_WHITELIST  active AccessList is interpreted as whitelist
-CONFIG_PAUSED            xUDT transfer and mint flows are paused
+CONFIG_PAUSED            xUDT transfers and subsequent mint are paused
 ```
 
 sUDT accepts only supply tracking. xUDT accepts all four flags.
@@ -188,7 +188,7 @@ interpretation differs:
 
 xUDT access control is holder-based. For token movement, xUDT checks the
 relevant xUDT input and output holder locks: transfers and protocol burns check
-both sides, mint checks outputs, and pure user destruction with no xUDT outputs
+both sides, subsequent mint checks outputs, and pure user destruction with a zero output sum
 remains available without holder access.
 
 ## Script Responsibility Matrix
@@ -196,14 +196,14 @@ remains available without holder access.
 | Responsibility | Owner | Consumers |
 | --- | --- | --- |
 | Token amount conservation | `sudt`, `xudt` | metadata scripts observe deltas |
-| Mint authority for untracked token creation | `sudt`, `xudt` | metadata scripts validate matching supply when tracked |
-| Mint/protocol-burn authority for tracked supply changes | `sudt-meta`, `xudt-meta` | token scripts require metadata participation |
-| User destruction classification | `sudt`, `xudt` | metadata scripts are not involved unless metadata is updated |
+| Mint authority for subsequent untracked issuance | `sudt`, `xudt` | metadata scripts validate matching supply when tracked |
+| Mint/protocol-burn authority for tracked supply changes | `sudt-meta`, `xudt-meta` | tracked mint requires a metadata input |
+| Negative token deltas | `xudt` checks movement policy | `sudt` accepts decreases. Both tracked Meta scripts account for burns when consumed |
 | Metadata creation type-id | `sudt-meta`, `xudt-meta` | token scripts may consume output metadata facts |
 | Metadata uniqueness in group | `sudt-meta`, `xudt-meta` | token scripts look for current metadata context |
 | Metadata field mutation | `sudt-meta`, `xudt-meta` | token scripts do not inspect display fields |
 | Supply tracking mode immutability | `sudt-meta`, `xudt-meta` | token scripts use parsed mode |
-| Tracked supply value | `sudt-meta`, `xudt-meta` | token scripts require matching metadata update for mint/burn |
+| Tracked supply value | `sudt-meta`, `xudt-meta` | tracked updates must match token deltas |
 | xUDT pause mode | `xudt-meta` configures, `xudt` enforces | extensions receive operation context |
 | xUDT access mode | `xudt-meta` configures, `xudt` enforces | `access-list` validates shards |
 | AccessList shard lifecycle | `access-list` | `xudt` and `xudt-meta` scan required shards |
@@ -222,10 +222,11 @@ outputs = inputs  transfer or metadata-only update
 outputs < inputs  protocol burn or user destruction
 ```
 
-Negative token deltas are classified by metadata participation. If the
-transaction consumes the token's metadata input cell, the negative delta is a
-protocol burn. If no metadata input cell is consumed, the negative delta is user
-destruction.
+A negative delta with a tracked Meta input is a protocol burn. The Meta
+script checks the delta and requires Mint. Otherwise it is holder destruction
+and does not restore tracked minting capacity. For xUDT, a positive remaining
+output sum still triggers transfer checks. A zero output sum can bypass those
+checks even when zero-amount token outputs exist.
 
 The metadata type script sees metadata cells and validates `current_supply`.
 
@@ -242,8 +243,8 @@ not replace the independent delta and authorization checks.
 For tracked supply updates, both sides must agree:
 
 1. The token type script validates that the token delta is allowed.
-2. For tracked mint or protocol burn, the token type script requires the
-   metadata input context so the metadata script participates.
+2. Subsequent tracked mint requires a metadata input. A tracked metadata
+   input with a negative delta selects protocol burn.
 3. The metadata type script calculates the same transaction token delta.
 4. The metadata output `current_supply` must equal input supply plus that delta,
    and `mint_authority` must authorize the supply change.
@@ -258,9 +259,8 @@ User destruction is intentionally different from protocol burn. It allows a
 holder to destroy their own token cells without mint authority. User destruction
 does not reduce tracked `current_supply`; only protocol burn does.
 
-Metadata cells themselves can be destroyed only in supply-tracked mode when
-`current_supply == 0`, and only with `admin_authority`. This is a state-cell
-cleanup path for reclaiming occupied CKB, not a token burn. For xUDT metadata,
+Metadata reclamation requires tracked supply, `current_supply == 0`,
+`admin_authority` and no bound token outputs. For xUDT metadata,
 if access mode is still enabled, the same transaction must consume full-domain
 AccessList inputs and must leave no AccessList outputs bound to the destroyed
 metadata cell.
@@ -279,7 +279,7 @@ transaction
     increased token amount, metadata output if tracked supply is updated
 ```
 
-Validation split:
+For subsequent issuance, the scripts divide validation as follows.
 
 - `sudt` or `xudt` detects the positive token delta;
 - for untracked supply, the token script requires `mint_authority`;
@@ -289,8 +289,8 @@ Validation split:
 - the metadata script independently verifies the delta and authority-sensitive
   metadata changes.
 
-For initial create mint, the token script can use output metadata because no
-input metadata exists yet.
+Initial issuance uses output metadata and needs no Mint authorization. The
+creation checks enforce tracked supply and its cap.
 
 For untracked supply, `current_supply` remains zero and mint does not need to
 consume the metadata cell. The token script may load the current metadata from a
@@ -299,9 +299,8 @@ the metadata cell.
 
 ## Protocol Burn Flow
 
-Protocol burn reduces token amount and tracked supply. A negative token delta is
-protocol burn only when the transaction consumes the token's metadata input
-cell.
+Protocol burn reduces token amount and tracked supply. It requires a negative
+token delta and the matching tracked metadata input.
 
 ```text
 transaction
@@ -313,13 +312,11 @@ transaction
 
 Validation split:
 
-- the token script detects the negative token delta;
-- the token script requires metadata input participation;
+- sUDT accepts a decrease. xUDT applies burn policy for a tracked Meta input;
 - the metadata script verifies `current_supply` decreases by the same amount
   and requires `mint_authority`.
 
-If the negative token delta is user destruction rather than protocol burn, no
-metadata input cell is consumed and metadata supply is not reduced.
+Holder destruction leaves tracked supply unchanged.
 
 ## Transfer Flow
 
@@ -397,12 +394,14 @@ contiguous unions (including old multi-prefix ranges). The default cut clears
 the bits below the highest differing bit of the upper endpoint. Splitting a
 prefix thus adds one bit. No depth field is stored.
 
-The lifecycle script validates one borrowed entry vector at a time. It joins
-ranges only when the next start is exactly the previous end plus one, with
-checked carry. It retains just the combined interval for each side.
-For global transitions xudt-meta scans matching 80-byte headers in transaction
-order and verifies full coverage. Bound AccessList script groups validate the
-actual entries. xudt shares the header reader for CellDeps, permits gaps between
+For live inputs, `access-list` reads the 80-byte header, checks the total
+length, entry count and range, and joins adjacent intervals. Each live input
+already passed the same type script's full checks when created. Every output
+is checked in full, including entry bounds, strict ordering and uniqueness.
+Keep this invariant when changing script identity or deployment policy.
+The lifecycle script retains only the combined interval for each side.
+For global transitions xudt-meta reads matching 80-byte headers and checks
+full coverage. xudt shares the header reader for CellDeps, permits gaps between
 proofs, and validates the complete shard for each queried holder.
 
 Local updates can consume only the affected shard nodes. This is enough because
@@ -451,13 +450,27 @@ the output cannot authorize that transaction. One descriptor can hold multiple r
 - `access_authority` enables, disables and switches lists, maintains entries,
   and splits and merges shards. Only the admin can toggle the global pause.
 
-A handover needs the outgoing admin alone. A configured admin cannot be
-cleared (53). Omitting admin at creation fixes the roles and prevents
-metadata reclamation. In that case xUDT requires no access authority, no
-active list and no pause at creation. Starting paused requires the output
-admin. Starting with an active list requires the output access authority.
-Changing both pause and list mode requires both roles. An admin can pause
-or resume with no access role. See [role rules](docs/authority-design.md).
+The input admin alone may rotate or clear Admin and assign, replace or
+revoke business roles. A missing admin proof never delegates that power.
+If the input has no admin, each existing business role can transfer or
+clear itself. Changing several roles requires every affected input role.
+Recipients need no separate approval. An empty role stays empty without
+an admin. A role transfer and a business operation in one transaction
+both use the original authorities.
+
+Omitting or clearing Admin is irreversible. It freezes extensions and pause
+state and prevents unchanged Meta spends and reclamation. Renouncing while
+paused prevents any future resume. Without Admin, clearing Access while
+a list is active leaves that policy permanently in force.
+
+xUDT may have Access without an admin. Starting with an active list requires
+output Access authorization and full-domain outputs. Starting paused requires
+output Admin authorization. Updates check each affected input role, including
+when roles change in the same transaction. See [role rules](docs/authority-design.md).
+
+DynamicLinking and Spawn authorities and extensions accept only Data (0),
+Type (1), Data1 (2) and Data2 (4). Metadata validation checks these bytes
+before storage. Verify code availability and behavior separately.
 
 ## Extension Architecture
 
@@ -472,7 +485,9 @@ xUDT supports dynamic extensions configured in metadata.
 `xudt` owns extension execution:
 
 - it loads the current metadata context;
-- it runs configured extensions for the current operation;
+- it runs extensions for transfers, subsequent mint and protocol burn.
+  Initial issuance skips extensions, holder proofs and the transfer pause
+  check. Full holder destruction also skips extensions;
 - it passes operation context and mint-authority context to extension code;
 - deny or failing extensions reject the transaction.
 

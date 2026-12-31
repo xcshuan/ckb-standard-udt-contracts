@@ -208,17 +208,76 @@ fn xudt_editor_and_access_together_cannot_restore_revoked_mint() {
 }
 
 #[test]
-fn xudt_editor_cannot_use_newly_assigned_access_for_pause() {
+fn xudt_editor_cannot_take_over_another_holders_access() {
     let case = update_meta_tx(|_, lock, _| {
         let editor = Some(input_lock_authority(lock.script_hash));
         let old_access = Some(input_lock_authority([43; 32]));
         (
             xudt_meta_data(0, 0, None, editor.clone(), old_access, vec![]),
-            xudt_meta_data(CONFIG_PAUSED, 0, None, editor.clone(), editor, vec![]),
+            xudt_meta_data(0, 0, None, editor.clone(), editor, vec![]),
             vec![],
         )
     });
-    expect_tx_fail_with_code(&case.context, &case.tx, "error code 50");
+    expect_tx_fail_with_code(&case.context, &case.tx, "error code 51");
+}
+
+#[test]
+fn xudt_without_admin_requires_each_changed_business_role() {
+    for clear in [false, true] {
+        for missing in [None, Some(0), Some(1), Some(2)] {
+            let case = update_meta_tx(|_, lock, _| {
+                let holder = |i| {
+                    Some(input_lock_authority(if missing == Some(i) {
+                        [43; 32]
+                    } else {
+                        lock.script_hash
+                    }))
+                };
+                let next = (!clear).then(|| input_lock_authority([45; 32]));
+                (
+                    xudt_meta_data(0, 0, holder(0), holder(1), holder(2), vec![]),
+                    xudt_meta_data(0, 0, next.clone(), next.clone(), next, vec![]),
+                    vec![],
+                )
+            });
+            if missing.is_some() {
+                expect_tx_fail_with_code(&case.context, &case.tx, "error code 51");
+            } else {
+                expect_tx_pass(&case.context, &case.tx);
+            }
+        }
+    }
+}
+
+#[test]
+fn xudt_access_rotation_and_enable_use_input_access() {
+    for outgoing in [false, true] {
+        let case = update_meta_tx(|context, lock, meta| {
+            let signer = input_lock_authority(lock.script_hash);
+            let other = input_lock_authority([43; 32]);
+            let (old, new) = if outgoing {
+                (signer, other)
+            } else {
+                (other, signer)
+            };
+            let list = access_list_script(context, meta.script_hash);
+            (
+                xudt_meta_data(0, 0, None, None, Some(old), vec![]),
+                xudt_meta_data(CONFIG_ACCESS_ENABLED, 0, None, None, Some(new), vec![]),
+                vec![ExtraCell::Output {
+                    lock: lock.script.clone(),
+                    type_script: list.script.clone(),
+                    data: full_domain_shard(),
+                    cell_dep: list,
+                }],
+            )
+        });
+        if outgoing {
+            expect_tx_pass(&case.context, &case.tx);
+        } else {
+            expect_tx_fail_with_code(&case.context, &case.tx, "error code 51");
+        }
+    }
 }
 
 #[test]
@@ -242,7 +301,7 @@ fn xudt_admin_can_pause_and_resume_but_cannot_enable_lists() {
         ),
         (0, CONFIG_ACCESS_ENABLED, true, false),
     ] {
-        let case = update_meta_tx(|_, lock, _| {
+        let case = update_meta_tx(|context, lock, meta| {
             let role = |matches| {
                 Some(input_lock_authority(if matches {
                     lock.script_hash
@@ -256,7 +315,17 @@ fn xudt_admin_can_pause_and_resume_but_cannot_enable_lists() {
                     role(admin),
                 )
             };
-            (data(before), data(after), vec![])
+            let mut extra = Vec::new();
+            if before == 0 && after == CONFIG_ACCESS_ENABLED {
+                let list = access_list_script(context, meta.script_hash);
+                extra.push(ExtraCell::Output {
+                    lock: lock.script.clone(),
+                    type_script: list.script.clone(),
+                    data: full_domain_shard(),
+                    cell_dep: list,
+                });
+            }
+            (data(before), data(after), extra)
         });
         if allowed {
             expect_tx_pass(&case.context, &case.tx);
@@ -267,21 +336,30 @@ fn xudt_admin_can_pause_and_resume_but_cannot_enable_lists() {
 }
 
 #[test]
-fn xudt_creation_without_admin_requires_recoverable_state() {
+fn xudt_creation_without_admin_allows_access_but_still_checks_active_flags() {
+    for (flags, access) in [
+        (0, false),
+        (0, true),
+        (CONFIG_ACCESS_ENABLED, true),
+        (CONFIG_ACCESS_ENABLED | CONFIG_ACCESS_WHITELIST, true),
+    ] {
+        let case = create_meta_with_roles(flags, flags != 0, false, access);
+        expect_tx_pass(&case.context, &case.tx);
+    }
     for (flags, access) in [
         (CONFIG_PAUSED, false),
-        (0, true),
+        (CONFIG_PAUSED | CONFIG_ACCESS_ENABLED, true),
         (CONFIG_ACCESS_ENABLED, false),
     ] {
-        let case = create_meta_with_roles(flags, false, false, access);
+        let case = create_meta_with_roles(flags, flags & CONFIG_ACCESS_ENABLED != 0, false, access);
         expect_tx_fail_with_code(&case.context, &case.tx, "error code 50");
     }
-    let case = create_meta_with_roles(0, false, false, false);
-    expect_tx_pass(&case.context, &case.tx);
+    let missing_list = create_meta_with_roles(CONFIG_ACCESS_ENABLED, false, false, true);
+    expect_tx_fail_with_code(&missing_list.context, &missing_list.tx, "error code 60");
 }
 
 #[test]
-fn xudt_admin_can_delegate_all_roles_without_their_signatures_but_cannot_clear_admin() {
+fn xudt_admin_can_delegate_all_roles_while_transferring_or_renouncing_admin() {
     for clear in [false, true] {
         let case = update_meta_tx(|_, lock, _| {
             let input = governed_meta(0, input_lock_authority(lock.script_hash));
@@ -292,10 +370,71 @@ fn xudt_admin_can_delegate_all_roles_without_their_signatures_but_cannot_clear_a
             meta.mint_authority = Some(input_lock_authority([46; 32]));
             (input, meta.to_bytes().unwrap().into(), vec![])
         });
-        if clear {
-            expect_tx_fail_with_code(&case.context, &case.tx, "error code 53");
-        } else {
+        expect_tx_pass(&case.context, &case.tx);
+    }
+}
+
+#[test]
+fn xudt_renunciation_preserves_pause_list_extensions_and_business_roles() {
+    for (has_admin, authorized, error) in [
+        (true, true, None),
+        (true, false, Some("error code 51")),
+        (false, true, Some("error code 50")),
+    ] {
+        let case = update_meta_tx(|_, lock, _| {
+            let role = Some(input_lock_authority(lock.script_hash));
+            let fixed = xudt_meta_data(
+                CONFIG_PAUSED | CONFIG_ACCESS_ENABLED | CONFIG_ACCESS_WHITELIST,
+                0,
+                role.clone(),
+                role.clone(),
+                role,
+                vec![presence_extension(ExtensionType::InputLock, &lock.script)],
+            );
+            let admin = input_lock_authority(if authorized {
+                lock.script_hash
+            } else {
+                [88; 32]
+            });
+            let governed = crate::test_helpers::with_xudt_admin(fixed.clone(), Some(admin));
+            if has_admin {
+                (governed, fixed, vec![])
+            } else {
+                (fixed, governed, vec![])
+            }
+        });
+        match error {
+            Some(code) => expect_tx_fail_with_code(&case.context, &case.tx, code),
+            None => expect_tx_pass(&case.context, &case.tx),
+        }
+    }
+}
+
+#[test]
+fn xudt_renunciation_cannot_use_a_new_editor_for_the_same_edit() {
+    for authorized in [false, true] {
+        let case = update_meta_tx(|_, lock, _| {
+            let admin = input_lock_authority(lock.script_hash);
+            let mut meta = standard_udt_types::metadata::XudtMeta::from_slice(&governed_meta(
+                0,
+                admin.clone(),
+            ))
+            .unwrap();
+            meta.metadata_authority = Some(input_lock_authority(if authorized {
+                lock.script_hash
+            } else {
+                [77; 32]
+            }));
+            let input = meta.to_bytes().unwrap();
+            meta.admin_authority = None;
+            meta.metadata_authority = Some(admin);
+            meta.name = b"updated".to_vec();
+            (input.into(), meta.to_bytes().unwrap().into(), vec![])
+        });
+        if authorized {
             expect_tx_pass(&case.context, &case.tx);
+        } else {
+            expect_tx_fail_with_code(&case.context, &case.tx, "error code 51");
         }
     }
 }
