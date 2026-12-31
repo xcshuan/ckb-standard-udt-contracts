@@ -217,3 +217,33 @@ fn sudt_meta_update_rejects_metadata_authority_recreation() {
 
     expect_tx_fail_with_code(&context, &tx, "error code 50");
 }
+
+#[test]
+fn sudt_meta_decimals_are_immutable_even_for_authorized_edits() {
+    for flags in [0, CONFIG_SUPPLY_TRACKED] {
+        for issuer in [false, true] {
+            for decimals in [0, 8, u8::MAX] {
+                let (context, tx) = update_meta_tx_with_data(|lock_hash, _| {
+                    let authority = input_lock_authority(lock_hash);
+                    let data = build_sudt_meta_bytes(
+                        flags,
+                        0,
+                        issuer.then_some(authority.clone()),
+                        (!issuer).then_some(authority),
+                    );
+                    let mut meta = SudtMeta::from_slice(&data).unwrap();
+                    meta.decimals = 8;
+                    let input = meta.to_bytes().unwrap();
+                    meta.name = b"updated".to_vec();
+                    meta.decimals = decimals;
+                    (input.into(), meta.to_bytes().unwrap().into())
+                });
+                if decimals == 8 {
+                    expect_tx_pass(&context, &tx);
+                } else {
+                    expect_tx_fail_with_code(&context, &tx, "error code 37");
+                }
+            }
+        }
+    }
+}

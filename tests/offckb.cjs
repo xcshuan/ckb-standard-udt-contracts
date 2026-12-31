@@ -247,6 +247,15 @@ async function run() {
     let [state, holding, gift] = await send(name + ' initial 100', tx)
     assert.equal(codec.decode(state.outputData).cap, 100n)
 
+    // Even the issuer cannot change precision on an otherwise valid update.
+    tx = await make()
+    tx.addInput(state)
+    tx.addOutput(
+      { lock, type: meta },
+      codec.encode({ ...codec.decode(state.outputData), decimals: 8 }),
+    )
+    await send(name + ' immutable decimals', tx, 37)
+
     const rejectMint = async (label) => {
       const tx = await make()
       tx.addInput(state)

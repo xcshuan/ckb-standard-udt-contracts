@@ -309,6 +309,10 @@ Supply tracking is optional and fixed at token creation time.
 - Tracked supply: `CONFIG_SUPPLY_TRACKED` is set and `current_supply` must match
   the token delta validated in the transaction.
 
+Choose `decimals` at creation. Both metadata scripts reject any later change
+with error 37, even during an authorized mint or metadata edit. Keep this
+field read-only in update forms and preserve the original byte in every update.
+
 Both tables end in `max_supply: Uint128Opt`. Only tracked assets may set a cap.
 The cap is immutable, including its presence. It bounds initial and subsequent
 `current_supply` in base units. Zero forbids issuance. An empty option means

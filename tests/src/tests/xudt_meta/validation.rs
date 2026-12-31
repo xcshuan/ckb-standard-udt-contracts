@@ -136,3 +136,37 @@ fn presence_extension(extension_type: ExtensionType, script: &Script) -> Extensi
         script: MetadataScript::from_slice(script.as_slice()).expect("convert script"),
     }
 }
+
+#[test]
+fn xudt_meta_decimals_are_immutable_even_for_authorized_edits() {
+    use standard_udt_types::metadata::XudtMeta;
+
+    for flags in [0, CONFIG_SUPPLY_TRACKED] {
+        for issuer in [false, true] {
+            for decimals in [0, 8, u8::MAX] {
+                let case = update_meta_tx(|_, lock, _| {
+                    let authority = input_lock_authority(lock.script_hash);
+                    let data = xudt_meta_data(
+                        flags,
+                        0,
+                        issuer.then_some(authority.clone()),
+                        (!issuer).then_some(authority),
+                        None,
+                        Vec::new(),
+                    );
+                    let mut meta = XudtMeta::from_slice(&data).unwrap();
+                    meta.decimals = 8;
+                    let input = meta.to_bytes().unwrap();
+                    meta.name = b"updated".to_vec();
+                    meta.decimals = decimals;
+                    (input.into(), meta.to_bytes().unwrap().into(), Vec::new())
+                });
+                if decimals == 8 {
+                    expect_tx_pass(&case.context, &case.tx);
+                } else {
+                    expect_tx_fail_with_code(&case.context, &case.tx, "error code 37");
+                }
+            }
+        }
+    }
+}

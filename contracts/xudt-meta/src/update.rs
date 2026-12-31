@@ -26,6 +26,10 @@ pub fn validate_update(
         return Err(Error::ImmutableMaxSupply);
     }
 
+    if input.decimals != output.decimals {
+        return Err(Error::ImmutableDecimals);
+    }
+
     if !is_supply_tracked(output.config_flags) && output.current_supply != 0 {
         return Err(Error::InvalidSupply);
     }
@@ -63,8 +67,7 @@ pub fn validate_update(
             .map_err(map_script_error)?;
     }
 
-    let metadata_changed = input.decimals != output.decimals
-        || input.name != output.name
+    let metadata_changed = input.name != output.name
         || input.symbol != output.symbol
         || input.uri != output.uri
         || input.extra_data != output.extra_data

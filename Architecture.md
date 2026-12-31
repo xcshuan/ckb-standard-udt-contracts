@@ -236,6 +236,11 @@ destruction.
 
 The metadata type script sees metadata cells and validates `current_supply`.
 
+Both metadata scripts compare input and output `decimals` before applying
+supply deltas or checking update authorities. A difference returns
+`ImmutableDecimals` (37) regardless of the signer or tracking mode. Creation
+retains the original byte encoding and range. No token amounts are rescaled.
+
 The shared codec rejects untracked caps (34) and current supply above the
 cap (35), including on initial issuance. Both metadata scripts reject a
 change to the optional cap (36) even with mint authority. A valid cap does

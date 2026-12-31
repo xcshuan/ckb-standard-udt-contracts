@@ -22,6 +22,10 @@ pub fn validate_update(
         return Err(Error::ImmutableMaxSupply);
     }
 
+    if input.decimals != output.decimals {
+        return Err(Error::ImmutableDecimals);
+    }
+
     if !is_supply_tracked(output.config_flags) && output.current_supply != 0 {
         return Err(Error::InvalidSupply);
     }
