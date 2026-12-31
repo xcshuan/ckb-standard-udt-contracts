@@ -1,0 +1,422 @@
+// Run from the contract root. Only a new, private OffCKB chain is used.
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const path = require('node:path')
+const { createHash } = require('node:crypto')
+const { spawn } = require('node:child_process')
+const { setTimeout: sleep } = require('node:timers/promises')
+const ccc = require('@ckb-ccc/core')
+const cli = path.dirname(require.resolve('@offckb/cli/package.json'))
+const genesis = '0xd4cef48181d67b02e518b4628aa094f6f48396e2b417d78fbe652a2e816bbf3d'
+const url = 'http://127.0.0.1:19141'
+const m = ccc.mol
+const auth = m.option(m.table({ kind: m.Uint8, hash: m.Byte32, script: m.option(ccc.Script) }))
+const common = {
+  flags: m.Uint8,
+  supply: m.Uint128LE,
+  decimals: m.Uint8,
+  name: m.Bytes,
+  symbol: m.Bytes,
+  uri: m.Bytes,
+  extra: m.Bytes,
+  mint: auth,
+  editor: auth,
+}
+const cap = m.option(m.Uint128LE)
+const codecs = {
+  sudt: m.table({ ...common, cap }),
+  xudt: m.table({
+    ...common,
+    access: auth,
+    extensions: m.vector(m.table({ kind: m.Uint8, script: ccc.Script })),
+    cap,
+  }),
+}
+const shard = m.table({ range: m.struct({ start: m.Byte32, end: m.Byte32 }), entries: m.Byte32Vec })
+const key = (n) => '0x' + n.toString(16).padStart(64, '0')
+const max = (1n << 256n) - 1n
+const binaries = {}
+for (const line of fs.readFileSync('checksums.txt', 'utf8').trim().split(/\r?\n/)) {
+  const [sha, file] = line.split(/\s+/)
+  const data = fs.readFileSync(file)
+  assert.equal(createHash('sha256').update(data).digest('hex'), sha)
+  binaries[path.basename(file)] = data
+}
+binaries.lock = fs.readFileSync(process.env.ALWAYS_SUCCESS)
+assert.equal(
+  ccc.hashCkb(binaries.lock),
+  '0x3b521cc4b552f109d092d8cc468a8048acb53c5952dbe769d2b2f9cf6e47f7f1',
+)
+async function rpc(method, params = []) {
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ id: 1, jsonrpc: '2.0', method, params }),
+    signal: AbortSignal.timeout(5000),
+  })
+  const { result, error } = await response.json()
+  if (error) throw Error(JSON.stringify(error))
+  return result
+}
+
+async function start() {
+  assert.equal(require('@offckb/cli/package.json').version, '0.5.1')
+  await assert.rejects(
+    fetch(url, { signal: AbortSignal.timeout(1500) }),
+    (e) => e.cause?.code === 'ECONNREFUSED',
+  )
+  const dir = fs.mkdtempSync(path.resolve('build', 'offckb-'))
+  console.log('Fresh OffCKB directory', dir)
+  fs.cpSync(path.join(cli, 'ckb/devnet'), dir, {
+    recursive: true,
+    filter: (f) => path.basename(f) !== 'data',
+  })
+  const config = path.join(dir, 'ckb.toml')
+  fs.writeFileSync(
+    config,
+    fs
+      .readFileSync(config, 'utf8')
+      .replace('modules = ["Net"', 'modules = ["IntegrationTest", "Net"')
+      .replace('0.0.0.0/tcp/8115', '127.0.0.1/tcp/19142')
+      .replace('127.0.0.1:8114', '127.0.0.1:19141')
+      .replace('127.0.0.1:18114', '127.0.0.1:19143'),
+  )
+  const node = spawn(process.env.CKB_BIN, ['run', '-C', dir], {
+    windowsHide: true,
+    stdio: ['ignore', 'ignore', 'inherit'],
+  })
+  try {
+    let tip
+    for (let i = 0; i < 100 && tip == null; i++) {
+      assert.equal(node.exitCode, null)
+      await sleep(150)
+      tip = await rpc('get_tip_header').catch(() => null)
+    }
+    assert.equal(tip?.hash, genesis)
+    console.log('Genesis', tip.hash)
+    for (let i = 0; i < 5; i++) await rpc('generate_block')
+    await run()
+  } finally {
+    node.kill()
+  }
+}
+
+async function run() {
+  const client = new ccc.ClientPublicTestnet({
+    url,
+    fallbacks: [],
+    scripts: {
+      [ccc.KnownScript.NervosDao]: {
+        codeHash: '0x82d76d1b75fe2fd9a27dfbaa65a039221a380d76c926f378d3f81cf3e7e13f2e',
+        hashType: 'type',
+        cellDeps: [
+          {
+            cellDep: {
+              depType: 'code',
+              outPoint: {
+                txHash: '0x5f93600038e2b2e64bff434f0456ec3f7a48cbe59f3c413161c20a765a7cdd7a',
+                index: 2,
+              },
+            },
+          },
+        ],
+      },
+      [ccc.KnownScript.AnyoneCanPay]: {
+        codeHash: '0xe09352af0066f3162287763ce4ddba9af6bfaeab198dc7ab37f8c71c9e68bb5b',
+        hashType: 'type',
+        cellDeps: [
+          {
+            cellDep: {
+              depType: 'code',
+              outPoint: {
+                txHash: '0x5f93600038e2b2e64bff434f0456ec3f7a48cbe59f3c413161c20a765a7cdd7a',
+                index: 8,
+              },
+            },
+          },
+        ],
+      },
+      [ccc.KnownScript.Secp256k1Blake160]: {
+        codeHash: '0x9bd7e06f3ecf4be0f2fcd2188b23f1b9fcc88e5d4b65a8637b17723bbda3cce8',
+        hashType: 'type',
+        cellDeps: [
+          {
+            cellDep: {
+              depType: 'depGroup',
+              outPoint: {
+                txHash: '0xd4db254e9012470a7d7cb3035f164dc2c9968884005fe09a4072ce692c770818',
+                index: 0,
+              },
+            },
+          },
+        ],
+      },
+    },
+  })
+  const accounts = require(path.join(cli, 'account/account.json'))
+  const [alice, bob] = accounts
+    .slice(0, 2)
+    .map((a) => new ccc.SignerCkbPrivateKey(client, a.privkey))
+  const [owner, recipient] = await Promise.all(
+    [alice, bob].map(async (signer) => (await signer.getRecommendedAddressObj()).script),
+  )
+  const codes = {}
+  const script = (name, args = '0x') =>
+    ccc.Script.from({ codeHash: ccc.hashCkb(binaries[name]), hashType: 'data2', args })
+  const lock = script('lock')
+  const dep = (tx, outPoint) => tx.addCellDeps({ outPoint, depType: 'code' })
+  async function send(label, tx, fail, signer = alice) {
+    await tx.completeInputsByCapacity(signer)
+    await tx.completeFeeBy(signer, 1500n)
+    const signed = await signer.signTransaction(tx)
+    if (fail) {
+      await assert.rejects(client.sendTransaction(signed), (e) => {
+        assert.match(String(e), new RegExp('error code ' + fail + '\\b'))
+        return true
+      })
+      console.log(label, 'rejected', fail)
+      return
+    }
+    const hash = await client.sendTransaction(signed)
+    for (let i = 0; i < 20; i++) {
+      await sleep(120)
+      await rpc('generate_block')
+      const { tx_status, cycles } = await rpc('get_transaction', [hash])
+      if (tx_status.status === 'committed') {
+        console.log(label, hash, signed.toBytes().length, 'bytes', Number(cycles), 'cycles')
+        return Promise.all(
+          tx.outputs.map(async (_, index) => {
+            const cell = await client.getCellLive({ txHash: hash, index }, true, true)
+            assert(cell)
+            assert.equal(cell.outputData, tx.outputsData[index])
+            return cell
+          }),
+        )
+      }
+    }
+    throw Error('Not committed: ' + label)
+  }
+
+  for (const group of [
+    ['sudt', 'sudt-meta', 'lock'],
+    ['xudt', 'xudt-meta', 'access-list'],
+  ]) {
+    const tx = ccc.Transaction.default()
+    for (const name of group) tx.addOutput({ lock: owner }, binaries[name])
+    const cells = await send('deploy ' + group.join(','), tx)
+    group.forEach((name, i) => {
+      codes[name] = cells[i].outPoint
+      console.log(name, ccc.hashCkb(cells[i].outputData))
+    })
+  }
+
+  for (const name of ['sudt', 'xudt']) {
+    const codec = codecs[name]
+    const make = async () => {
+      const tx = ccc.Transaction.default()
+      await tx.completeInputsAddOne(alice)
+      for (const id of [name, name + '-meta', 'lock', ...(name === 'xudt' ? ['access-list'] : [])])
+        dep(tx, codes[id])
+      return tx
+    }
+    let tx = await make()
+    let meta = script(name + '-meta', ccc.hashTypeId(tx.inputs[0], 0))
+    const token = script(name, meta.hash())
+    let list = script('access-list', meta.hash())
+    const addMeta = (tx, supply, flags = 1) =>
+      tx.addOutput(
+        { lock, type: meta },
+        codec.encode({
+          flags,
+          supply,
+          decimals: 0,
+          name: '0x',
+          symbol: '0x',
+          uri: '0x',
+          extra: '0x',
+          mint: { kind: 0, hash: owner.hash() },
+          extensions: [],
+          cap: 100n,
+        }),
+      )
+    const addTokens = (tx, n, lock = owner) =>
+      tx.addOutput({ lock, type: token }, ccc.numLeToBytes(n, 16))
+    addMeta(tx, 100n)
+    addTokens(tx, 90n)
+    addTokens(tx, 10n, recipient)
+    let [state, holding, gift] = await send(name + ' initial 100', tx)
+    assert.equal(codec.decode(state.outputData).cap, 100n)
+
+    const rejectMint = async (label) => {
+      const tx = await make()
+      tx.addInput(state)
+      addMeta(tx, 101n)
+      addTokens(tx, 1n)
+      await send(name + ' ' + label, tx, 35)
+    }
+    await rejectMint('over cap')
+    tx = ccc.Transaction.default()
+    tx.addInput(gift)
+    dep(tx, codes[name])
+    tx.addOutput({ lock: recipient }, '0x')
+    await send(name + ' holder destruction 10', tx, undefined, bob)
+    await rejectMint('still capped')
+
+    for (const [label, supply, balance] of [
+      ['protocol burn 10', 90n, 80n],
+      ['remint 10', 100n, 90n],
+    ]) {
+      tx = await make()
+      tx.addInput(state)
+      tx.addInput(holding)
+      addMeta(tx, supply)
+      addTokens(tx, balance)
+      const cells = await send(name + ' ' + label, tx)
+      state = cells[0]
+      holding = cells[1]
+      assert.equal(codec.decode(state.outputData).supply, supply)
+    }
+    if (name === 'sudt') continue
+
+    const entries = [owner.hash(), recipient.hash()].sort()
+    function output(tx, start, end) {
+      const range = { start: key(start), end: key(end) }
+      tx.addOutput(
+        { lock, type: list },
+        shard.encode({ range, entries: entries.filter((h) => range.start <= h && h <= range.end) }),
+      )
+    }
+    tx = await make()
+    tx.addInput(state)
+    addMeta(tx, 100n, 7)
+    output(tx, 0n, max)
+    const active = await send('enable whitelist', tx)
+    state = active[0]
+
+    async function reshape(label, inputs, ranges) {
+      const tx = await make()
+      dep(tx, state.outPoint)
+      inputs.forEach((cell) => tx.addInput(cell))
+      ranges.forEach(([lo, hi]) => output(tx, lo, hi))
+      return (await send(label, tx)).slice(0, ranges.length)
+    }
+    const half = 1n << 255n
+    const [left, right] = await reshape(
+      'split root',
+      [active[1]],
+      [
+        [0n, half - 1n],
+        [half, max],
+      ],
+    )
+    const ranges = [[0n, half - 1n]]
+    for (let depth = 2; depth <= 17; depth++) {
+      const index = ranges.findIndex(
+        ([lo, hi]) => lo <= BigInt(owner.hash()) && BigInt(owner.hash()) <= hi,
+      )
+      const [lo, hi] = ranges[index]
+      const cut = (lo + hi + 1n) / 2n
+      ranges.splice(index, 1, [lo, cut - 1n], [cut, hi])
+    }
+    const hot = await reshape('split left only to depth 17', [left], ranges)
+    const shards = [...hot, right]
+    assert.equal(shards.length, 18)
+    assert.deepEqual(
+      shards.flatMap((cell) => shard.decode(cell.outputData).entries),
+      entries,
+    )
+    const proofs = shards.filter((cell) => shard.decode(cell.outputData).entries.length)
+    assert.equal(proofs.length, 2)
+    async function transfer(label, proofs, fail) {
+      const tx = await make()
+      dep(tx, state.outPoint)
+      proofs.forEach((cell) => dep(tx, cell.outPoint))
+      tx.addInput(holding)
+      addTokens(tx, 10n, recipient)
+      addTokens(tx, ccc.numFromBytes(holding.outputData) - 10n)
+      const cells = await send(label, tx, fail)
+      if (cells) holding = cells[1]
+    }
+    await transfer('missing proof', proofs.slice(0, 1), 61)
+    await transfer('reversed proofs', [...proofs].reverse(), 60)
+    await transfer('cross-shard transfer', proofs)
+    for (const [label, supply] of [
+      ['cross-shard protocol burn', 90n],
+      ['cross-shard remint', 100n],
+    ]) {
+      tx = await make()
+      tx.addInput(state)
+      tx.addInput(holding)
+      proofs.forEach((cell) => dep(tx, cell.outPoint))
+      addMeta(tx, supply, 7)
+      addTokens(tx, 60n)
+      addTokens(tx, 10n, recipient)
+      const cells = await send(label, tx)
+      state = cells[0]
+      holding = cells[1]
+    }
+    const restored = await reshape('merge left only', hot, [[0n, half - 1n]])
+    const merged = await reshape('merge root', [restored[0], right], [[0n, max]])
+    assert.deepEqual(shard.decode(merged[0].outputData).entries, entries)
+    await transfer('merged transfer', merged)
+    tx = await make()
+    tx.addInput(state)
+    tx.addInput(merged[0])
+    addMeta(tx, 100n)
+    state = (await send('disable whitelist', tx))[0]
+
+    // Signed full-domain replacements, each leaf holding one distinct key.
+    const starts = [0n, ...Array.from({ length: 256 }, (_, i) => 1n << BigInt(i))]
+    const sparse = starts.map((lo, i) =>
+      shard.encode({
+        range: { start: key(lo), end: key((starts[i + 1] ?? max + 1n) - 1n) },
+        entries: [key(lo)],
+      }),
+    )
+    let live = []
+    async function mode(label, flags, parts) {
+      const tx = await make()
+      tx.addInput(state)
+      live.forEach((cell) => tx.addInput(cell))
+      addMeta(tx, 100n, flags)
+      for (const data of parts) tx.addOutput({ lock, type: list }, data)
+      const cells = await send(label, tx)
+      state = cells[0]
+      live = cells.slice(1, 1 + parts.length)
+    }
+    await mode('enable 257', 3, sparse)
+    await mode('switch 257', 7, sparse)
+    await mode('disable 257', 1, [])
+
+    // Stress the actual per-cell limit, including a lossless local round trip.
+    const dense = Array.from({ length: 4096 }, (_, i) => key(BigInt(i) << 244n))
+    const whole = shard.encode({ range: { start: key(0n), end: key(max) }, entries: dense })
+    await mode('enable 4096 entries', 3, [whole])
+    entries.splice(0, entries.length, ...dense)
+    const halves = await reshape('split 4096', live, [
+      [0n, half - 1n],
+      [half, max],
+    ])
+    live = await reshape('merge 4096', halves, [[0n, max]])
+    assert.deepEqual(shard.decode(live[0].outputData).entries, dense)
+    await mode('disable 4096 entries', 1, [])
+
+    // A distinct zero-supply asset can reclaim both metadata and its active list.
+    tx = await make()
+    meta = script(name + '-meta', ccc.hashTypeId(tx.inputs[0], 0))
+    list = script('access-list', meta.hash())
+    addMeta(tx, 0n, 3)
+    for (const data of sparse) tx.addOutput({ lock, type: list }, data)
+    const created = await send('create zero supply with 257', tx)
+    tx = await make()
+    created.slice(0, 258).forEach((cell) => tx.addInput(cell))
+    tx.addOutput({ lock: owner }, '0x')
+    await send('destroy with 257', tx)
+  }
+  console.log('OffCKB PASS')
+}
+
+start().catch((e) => {
+  console.error(e)
+  process.exitCode = 1
+})
