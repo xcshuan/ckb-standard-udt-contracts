@@ -170,3 +170,42 @@ fn xudt_meta_decimals_are_immutable_even_for_authorized_edits() {
         }
     }
 }
+
+#[test]
+fn xudt_mint_can_assign_absent_editor_and_access_without_recipient_approval() {
+    let case = update_meta_tx(|_, lock, _| {
+        let mint = Some(input_lock_authority(lock.script_hash));
+        let editor = Some(input_lock_authority([42; 32]));
+        let access = Some(input_lock_authority([43; 32]));
+        (
+            xudt_meta_data(0, 0, mint.clone(), None, None, vec![]),
+            xudt_meta_data(0, 0, mint, editor, access, vec![]),
+            vec![],
+        )
+    });
+    expect_tx_pass(&case.context, &case.tx);
+}
+
+#[test]
+fn xudt_editor_and_access_together_cannot_restore_revoked_mint() {
+    let case = update_meta_tx(|_, lock, _| {
+        let signer = Some(input_lock_authority(lock.script_hash));
+        let data = |mint| xudt_meta_data(0, 0, mint, signer.clone(), signer.clone(), vec![]);
+        (data(None), data(signer.clone()), vec![])
+    });
+    expect_tx_fail_with_code(&case.context, &case.tx, "error code 50");
+}
+
+#[test]
+fn xudt_editor_cannot_use_newly_assigned_access_for_pause() {
+    let case = update_meta_tx(|_, lock, _| {
+        let editor = Some(input_lock_authority(lock.script_hash));
+        let old_access = Some(input_lock_authority([43; 32]));
+        (
+            xudt_meta_data(0, 0, None, editor.clone(), old_access, vec![]),
+            xudt_meta_data(CONFIG_PAUSED, 0, None, editor.clone(), editor, vec![]),
+            vec![],
+        )
+    });
+    expect_tx_fail_with_code(&case.context, &case.tx, "error code 51");
+}

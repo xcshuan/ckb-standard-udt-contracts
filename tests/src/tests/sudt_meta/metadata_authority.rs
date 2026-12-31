@@ -247,3 +247,16 @@ fn sudt_meta_decimals_are_immutable_even_for_authorized_edits() {
         }
     }
 }
+
+#[test]
+fn sudt_mint_can_assign_an_absent_editor_without_recipient_approval() {
+    let (context, tx) = update_meta_tx_with_data(|lock_hash, _| {
+        let mint = Some(input_lock_authority(lock_hash));
+        let editor = Some(input_lock_authority([42; 32]));
+        (
+            build_sudt_meta_bytes(0, 0, mint.clone(), None),
+            build_sudt_meta_bytes(0, 0, mint, editor),
+        )
+    });
+    expect_tx_pass(&context, &tx);
+}
