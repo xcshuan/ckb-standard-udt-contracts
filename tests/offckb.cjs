@@ -24,12 +24,13 @@ const common = {
 }
 const cap = m.option(m.Uint128LE)
 const codecs = {
-  sudt: m.table({ ...common, cap }),
+  sudt: m.table({ ...common, cap, admin: auth }),
   xudt: m.table({
     ...common,
     access: auth,
     extensions: m.vector(m.table({ kind: m.Uint8, script: ccc.Script })),
     cap,
+    admin: auth,
   }),
 }
 const shard = m.table({ range: m.struct({ start: m.Byte32, end: m.Byte32 }), entries: m.Byte32Vec })
@@ -212,9 +213,9 @@ async function run() {
 
   for (const name of ['sudt', 'xudt']) {
     const codec = codecs[name]
-    const make = async () => {
+    const make = async (signer = alice) => {
       const tx = ccc.Transaction.default()
-      await tx.completeInputsAddOne(alice)
+      await tx.completeInputsAddOne(signer)
       for (const id of [name, name + '-meta', 'lock', ...(name === 'xudt' ? ['access-list'] : [])])
         dep(tx, codes[id])
       return tx
@@ -237,6 +238,8 @@ async function run() {
           mint: { kind: 0, hash: owner.hash() },
           extensions: [],
           cap: 100n,
+          admin: { kind: 0, hash: owner.hash() },
+          access: name === 'xudt' ? { kind: 0, hash: owner.hash() } : undefined,
         }),
       )
     const addTokens = (tx, n, lock = owner) =>
@@ -284,6 +287,31 @@ async function run() {
       state = cells[0]
       holding = cells[1]
       assert.equal(codec.decode(state.outputData).supply, supply)
+      if (supply === 90n) {
+        const oldAdmin = { kind: 0, hash: owner.hash() }
+        const newAdmin = { kind: 0, hash: recipient.hash() }
+        // Each handover spends only the outgoing administrator's funding input.
+        async function change(label, signer, patch, fail, issue = false) {
+          const update = await make(signer)
+          update.addInput(state)
+          update.addOutput(
+            { lock, type: meta },
+            codec.encode({ ...codec.decode(state.outputData), ...patch }),
+          )
+          if (issue) addTokens(update, 1n, recipient)
+          const cells = await send(name + ' ' + label, update, fail, signer)
+          if (!fail) state = cells[0]
+        }
+        await change('rotate to Bob', alice, { admin: newAdmin })
+        await change('old admin still mint', alice, { admin: oldAdmin }, 51)
+        await change('admin cannot issue', bob, { supply: 91n }, 51, true)
+        await change('remove admin', bob, { admin: undefined }, 53)
+        await change('revoke mint', bob, { mint: undefined })
+        await change('revoked mint', alice, { supply: 91n }, 50, true)
+        await change('appoint and issue', bob, { mint: newAdmin, supply: 91n }, 50, true)
+        await change('restore mint', bob, { mint: oldAdmin })
+        await change('rotate back', bob, { admin: oldAdmin })
+      }
     }
     if (name === 'sudt') continue
 

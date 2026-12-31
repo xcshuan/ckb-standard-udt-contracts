@@ -87,11 +87,14 @@ impl PluginFixture {
             &self.lock.script,
             &self.meta.script,
             100_000_000_000,
-            xudt_meta_data(
-                config_flags,
-                supply,
-                Some(input_lock_authority(self.lock.script_hash)),
-                extensions,
+            crate::test_helpers::with_xudt_admin(
+                xudt_meta_data(
+                    config_flags,
+                    supply,
+                    Some(input_lock_authority(self.lock.script_hash)),
+                    extensions,
+                ),
+                (config_flags == 0).then(|| input_lock_authority(self.lock.script_hash)),
             ),
         );
         CellInput::new_builder().previous_output(out_point).build()
@@ -111,7 +114,13 @@ impl PluginFixture {
                 &self.xudt.script,
                 100_000_000_000,
             ))
-            .output_data(xudt_meta_data(0, 0, None, Vec::new()).pack())
+            .output_data(
+                crate::test_helpers::with_xudt_admin(
+                    xudt_meta_data(0, 0, None, Vec::new()),
+                    Some(input_lock_authority(self.lock.script_hash)),
+                )
+                .pack(),
+            )
             .output_data(udt_amount_bytes(100).pack())
             .build();
         self.complete(tx)

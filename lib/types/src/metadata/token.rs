@@ -25,6 +25,7 @@ pub struct SudtMeta {
     pub symbol: Vec<u8>,
     pub uri: Vec<u8>,
     pub extra_data: Vec<u8>,
+    pub admin_authority: Option<Authority>,
     pub mint_authority: Option<Authority>,
     pub metadata_authority: Option<Authority>,
 }
@@ -39,6 +40,7 @@ pub struct XudtMeta {
     pub symbol: Vec<u8>,
     pub uri: Vec<u8>,
     pub extra_data: Vec<u8>,
+    pub admin_authority: Option<Authority>,
     pub mint_authority: Option<Authority>,
     pub metadata_authority: Option<Authority>,
     pub access_authority: Option<Authority>,
@@ -67,6 +69,7 @@ impl SudtMeta {
             .symbol(pack_bytes(&self.symbol))
             .uri(pack_bytes(&self.uri))
             .extra_data(pack_bytes(&self.extra_data))
+            .admin_authority(pack_authority_opt(&self.admin_authority)?)
             .mint_authority(pack_authority_opt(&self.mint_authority)?)
             .metadata_authority(pack_authority_opt(&self.metadata_authority)?)
             .build())
@@ -91,6 +94,7 @@ impl TryFrom<&[u8]> for SudtMeta {
             symbol: unpack_limited_bytes(raw.symbol(), MAX_METADATA_SYMBOL_BYTES)?,
             uri: unpack_limited_bytes(raw.uri(), MAX_METADATA_URI_BYTES)?,
             extra_data: unpack_limited_bytes(raw.extra_data(), MAX_METADATA_EXTRA_DATA_BYTES)?,
+            admin_authority: unpack_authority_opt(raw.admin_authority())?,
             mint_authority: unpack_authority_opt(raw.mint_authority())?,
             metadata_authority: unpack_authority_opt(raw.metadata_authority())?,
         };
@@ -123,6 +127,7 @@ impl XudtMeta {
             .symbol(pack_bytes(&self.symbol))
             .uri(pack_bytes(&self.uri))
             .extra_data(pack_bytes(&self.extra_data))
+            .admin_authority(pack_authority_opt(&self.admin_authority)?)
             .mint_authority(pack_authority_opt(&self.mint_authority)?)
             .metadata_authority(pack_authority_opt(&self.metadata_authority)?)
             .access_authority(pack_authority_opt(&self.access_authority)?)
@@ -149,6 +154,7 @@ impl TryFrom<&[u8]> for XudtMeta {
             symbol: unpack_limited_bytes(raw.symbol(), MAX_METADATA_SYMBOL_BYTES)?,
             uri: unpack_limited_bytes(raw.uri(), MAX_METADATA_URI_BYTES)?,
             extra_data: unpack_limited_bytes(raw.extra_data(), MAX_METADATA_EXTRA_DATA_BYTES)?,
+            admin_authority: unpack_authority_opt(raw.admin_authority())?,
             mint_authority: unpack_authority_opt(raw.mint_authority())?,
             metadata_authority: unpack_authority_opt(raw.metadata_authority())?,
             access_authority: unpack_authority_opt(raw.access_authority())?,

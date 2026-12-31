@@ -12,7 +12,7 @@ use standard_udt_types::metadata::Authority;
 pub struct MetaContext {
     pub input_config_flags: Option<u8>,
     pub output_config_flags: Option<u8>,
-    pub mint_authority: Option<Authority>,
+    pub admin_authority: Option<Authority>,
     pub access_authority: Option<Authority>,
 }
 
@@ -47,7 +47,7 @@ pub fn load_meta_context(meta_type_hash: &[u8; 32]) -> Result<MetaContext, Error
             .as_ref()
             .or(cell_dep.as_ref())
             .map(|meta| meta.config_flags),
-        mint_authority: authority_meta.mint_authority.clone(),
+        admin_authority: authority_meta.admin_authority.clone(),
         access_authority: authority_meta.access_authority.clone(),
     })
 }

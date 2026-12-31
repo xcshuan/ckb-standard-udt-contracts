@@ -85,7 +85,7 @@ fn xudt_meta_rejects_noop_update_without_authority() {
 }
 
 #[test]
-fn xudt_meta_extension_change_requires_mint_authority() {
+fn xudt_meta_extension_change_requires_admin_authority() {
     let no_mint_authority = update_meta_tx(|_, lock, _| {
         let metadata_authority = input_lock_authority(lock.script_hash);
         let input = xudt_meta_data(
@@ -127,7 +127,18 @@ fn xudt_meta_extension_change_requires_mint_authority() {
         (input, output, Vec::new())
     });
 
-    expect_tx_pass(&with_mint_authority.context, &with_mint_authority.tx);
+    expect_tx_fail_with_code(
+        &with_mint_authority.context,
+        &with_mint_authority.tx,
+        "error code 50",
+    );
+    let admin = update_meta_tx(|_, lock, _| {
+        let input = governed_meta(0, input_lock_authority(lock.script_hash));
+        let mut meta = standard_udt_types::metadata::XudtMeta::from_slice(&input).unwrap();
+        meta.extensions = vec![presence_extension(ExtensionType::InputLock, &lock.script)];
+        (input, meta.to_bytes().unwrap().into(), vec![])
+    });
+    expect_tx_pass(&admin.context, &admin.tx);
 }
 
 fn presence_extension(extension_type: ExtensionType, script: &Script) -> Extension {
@@ -150,7 +161,7 @@ fn xudt_meta_decimals_are_immutable_even_for_authorized_edits() {
                         flags,
                         0,
                         issuer.then_some(authority.clone()),
-                        (!issuer).then_some(authority),
+                        Some(authority),
                         None,
                         Vec::new(),
                     );
@@ -172,7 +183,7 @@ fn xudt_meta_decimals_are_immutable_even_for_authorized_edits() {
 }
 
 #[test]
-fn xudt_mint_can_assign_absent_editor_and_access_without_recipient_approval() {
+fn xudt_mint_cannot_assign_absent_editor_and_access() {
     let case = update_meta_tx(|_, lock, _| {
         let mint = Some(input_lock_authority(lock.script_hash));
         let editor = Some(input_lock_authority([42; 32]));
@@ -183,7 +194,7 @@ fn xudt_mint_can_assign_absent_editor_and_access_without_recipient_approval() {
             vec![],
         )
     });
-    expect_tx_pass(&case.context, &case.tx);
+    expect_tx_fail_with_code(&case.context, &case.tx, "error code 50");
 }
 
 #[test]
@@ -207,5 +218,71 @@ fn xudt_editor_cannot_use_newly_assigned_access_for_pause() {
             vec![],
         )
     });
-    expect_tx_fail_with_code(&case.context, &case.tx, "error code 51");
+    expect_tx_fail_with_code(&case.context, &case.tx, "error code 50");
+}
+
+#[test]
+fn xudt_access_can_pause_but_only_admin_can_resume_or_enable_lists() {
+    for (before, after, admin, allowed) in [
+        (0, CONFIG_PAUSED, false, true),
+        (CONFIG_PAUSED, 0, false, false),
+        (CONFIG_PAUSED, 0, true, true),
+        (0, CONFIG_ACCESS_ENABLED, false, false),
+    ] {
+        let case = update_meta_tx(|_, lock, _| {
+            let role = |matches| {
+                Some(input_lock_authority(if matches {
+                    lock.script_hash
+                } else {
+                    [44; 32]
+                }))
+            };
+            let data = |flags| {
+                crate::test_helpers::with_xudt_admin(
+                    xudt_meta_data(flags, 0, None, None, role(!admin), vec![]),
+                    role(admin),
+                )
+            };
+            (data(before), data(after), vec![])
+        });
+        if allowed {
+            expect_tx_pass(&case.context, &case.tx);
+        } else {
+            expect_tx_fail_with_code(&case.context, &case.tx, "error code 51");
+        }
+    }
+}
+
+#[test]
+fn xudt_creation_without_admin_requires_recoverable_state() {
+    for (flags, access) in [
+        (CONFIG_PAUSED, false),
+        (0, true),
+        (CONFIG_ACCESS_ENABLED, false),
+    ] {
+        let case = create_meta_with_roles(flags, false, false, access);
+        expect_tx_fail_with_code(&case.context, &case.tx, "error code 50");
+    }
+    let case = create_meta_with_roles(0, false, false, false);
+    expect_tx_pass(&case.context, &case.tx);
+}
+
+#[test]
+fn xudt_admin_can_delegate_all_roles_without_their_signatures_but_cannot_clear_admin() {
+    for clear in [false, true] {
+        let case = update_meta_tx(|_, lock, _| {
+            let input = governed_meta(0, input_lock_authority(lock.script_hash));
+            let mut meta = standard_udt_types::metadata::XudtMeta::from_slice(&input).unwrap();
+            meta.admin_authority = (!clear).then(|| input_lock_authority([43; 32]));
+            meta.access_authority = Some(input_lock_authority([44; 32]));
+            meta.metadata_authority = Some(input_lock_authority([45; 32]));
+            meta.mint_authority = Some(input_lock_authority([46; 32]));
+            (input, meta.to_bytes().unwrap().into(), vec![])
+        });
+        if clear {
+            expect_tx_fail_with_code(&case.context, &case.tx, "error code 53");
+        } else {
+            expect_tx_pass(&case.context, &case.tx);
+        }
+    }
 }

@@ -141,6 +141,14 @@ pub(super) fn create_meta_tx_with_access_outputs(
     config_flags: u8,
     include_full_access_list: bool,
 ) -> UpdateCase {
+    create_meta_with_roles(config_flags, include_full_access_list, true, false)
+}
+pub(super) fn create_meta_with_roles(
+    config_flags: u8,
+    include_full_access_list: bool,
+    admin: bool,
+    access: bool,
+) -> UpdateCase {
     let mut context = Context::default();
     let lock = always_success_lock(&mut context);
     let meta_out_point = context.deploy_cell(Loader::default().load_binary("xudt-meta"));
@@ -162,13 +170,16 @@ pub(super) fn create_meta_tx_with_access_outputs(
         }
     };
     let authority = input_lock_authority(lock.script_hash);
-    let output_meta_data = xudt_meta_data(
-        config_flags,
-        0,
-        Some(authority.clone()),
-        None,
-        Some(authority),
-        Vec::new(),
+    let output_meta_data = crate::test_helpers::with_xudt_admin(
+        xudt_meta_data(
+            config_flags,
+            0,
+            None,
+            None,
+            access.then_some(authority.clone()),
+            vec![],
+        ),
+        admin.then_some(authority),
     );
 
     let mut builder = TransactionBuilder::default()
@@ -324,15 +335,8 @@ pub(super) fn access_mode_transition_tx(
         }
 
         (
-            xudt_meta_data(
-                input_flags,
-                0,
-                None,
-                None,
-                Some(authority.clone()),
-                Vec::new(),
-            ),
-            xudt_meta_data(output_flags, 0, None, None, Some(authority), Vec::new()),
+            governed_meta(input_flags, authority.clone()),
+            governed_meta(output_flags, authority),
             extra_cells,
         )
     })
@@ -401,15 +405,18 @@ where
     let mut context = Context::default();
     let lock = always_success_lock(&mut context);
     let meta = meta_script(&mut context);
-    let (mint_authority, metadata_authority, access_authority) =
+    let (admin_authority, metadata_authority, access_authority) =
         build_authorities(lock.script_hash);
-    let input_meta_data = xudt_meta_data(
-        input_flags,
-        input_supply,
-        mint_authority,
-        metadata_authority,
-        access_authority,
-        Vec::new(),
+    let input_meta_data = crate::test_helpers::with_xudt_admin(
+        xudt_meta_data(
+            input_flags,
+            input_supply,
+            None,
+            metadata_authority,
+            access_authority,
+            Vec::new(),
+        ),
+        admin_authority,
     );
     let input_out_point = create_typed_cell(
         &mut context,
@@ -677,4 +684,11 @@ pub(super) enum ExtraCell {
     CellDep {
         previous_output: ckb_testtool::ckb_types::packed::OutPoint,
     },
+}
+
+pub(super) fn governed_meta(flags: u8, admin: Authority) -> Bytes {
+    crate::test_helpers::with_xudt_admin(
+        xudt_meta_data(flags, 0, None, None, None, vec![]),
+        Some(admin),
+    )
 }

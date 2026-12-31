@@ -45,17 +45,7 @@ pub(super) fn access_list_update_tx(
         meta_data,
     );
     let mut builder = TransactionBuilder::default()
-        .input(
-            CellInput::new_builder()
-                .previous_output(meta_out_point)
-                .build(),
-        )
-        .output(typed_output(
-            &cell_lock.script,
-            &meta.script,
-            100_000_000_000,
-        ))
-        .output_data(xudt_meta_data(config_flags, &authority).pack())
+        .cell_dep(cell_dep(meta_out_point))
         .cell_dep(cell_dep_for_script(&cell_lock))
         .cell_dep(cell_dep_for_script(&authority))
         .cell_dep(cell_dep_for_script(&meta))
@@ -112,7 +102,7 @@ pub(super) fn access_list_update_tx_with_mint_authority(
     let meta_data = build_xudt_meta_data(
         config_flags,
         0,
-        Some(mint_authority.clone()),
+        Some(mint_authority),
         None,
         None,
         Vec::new(),
@@ -123,20 +113,10 @@ pub(super) fn access_list_update_tx_with_mint_authority(
         &cell_lock.script,
         &meta.script,
         100_000_000_000,
-        meta_data.clone(),
+        meta_data,
     );
     let mut builder = TransactionBuilder::default()
-        .input(
-            CellInput::new_builder()
-                .previous_output(meta_out_point)
-                .build(),
-        )
-        .output(typed_output(
-            &cell_lock.script,
-            &meta.script,
-            100_000_000_000,
-        ))
-        .output_data(meta_data.pack())
+        .cell_dep(cell_dep(meta_out_point))
         .cell_dep(cell_dep_for_script(&cell_lock))
         .cell_dep(cell_dep_for_script(&authority))
         .cell_dep(cell_dep_for_script(&meta))
@@ -196,7 +176,10 @@ pub(super) fn access_list_transition_tx(
         &cell_lock.script,
         &meta.script,
         100_000_000_000,
-        xudt_meta_data(input_config_flags, &authority),
+        crate::test_helpers::with_xudt_admin(
+            xudt_meta_data(input_config_flags, &authority),
+            Some(input_lock_authority(authority.script_hash)),
+        ),
     );
     let mut builder = TransactionBuilder::default()
         .input(
@@ -209,7 +192,13 @@ pub(super) fn access_list_transition_tx(
             &meta.script,
             100_000_000_000,
         ))
-        .output_data(xudt_meta_data(output_config_flags, &authority).pack())
+        .output_data(
+            crate::test_helpers::with_xudt_admin(
+                xudt_meta_data(output_config_flags, &authority),
+                Some(input_lock_authority(authority.script_hash)),
+            )
+            .pack(),
+        )
         .cell_dep(cell_dep_for_script(&cell_lock))
         .cell_dep(cell_dep_for_script(&authority))
         .cell_dep(cell_dep_for_script(&meta))
@@ -360,11 +349,7 @@ where
     );
 
     let mut builder = TransactionBuilder::default()
-        .input(
-            CellInput::new_builder()
-                .previous_output(meta_out_point)
-                .build(),
-        )
+        .cell_dep(cell_dep(meta_out_point))
         .input(
             CellInput::new_builder()
                 .previous_output(auth_out_point)
@@ -375,12 +360,6 @@ where
                 .previous_output(input_out_point)
                 .build(),
         )
-        .output(typed_output(
-            &cell_lock.script,
-            &meta.script,
-            100_000_000_000,
-        ))
-        .output_data(xudt_meta_data(CONFIG_ACCESS_ENABLED, &authority).pack())
         .cell_dep(cell_dep_for_script(&cell_lock))
         .cell_dep(cell_dep_for_script(&authority))
         .cell_dep(cell_dep_for_script(&output_lock))
@@ -420,7 +399,7 @@ pub(super) fn access_list_update_tx_with_plugin_authority(
     let cell_lock = always_success_lock(&mut context, Bytes::from(vec![2u8]));
     let meta = meta_script(&mut context);
     let access_list = access_list_script(&mut context, meta.script_hash);
-    let meta_data = xudt_meta_data_with_authority(CONFIG_ACCESS_ENABLED, Some(authority.clone()));
+    let meta_data = xudt_meta_data_with_authority(CONFIG_ACCESS_ENABLED, Some(authority));
 
     let meta_out_point = create_typed_cell(
         &mut context,
@@ -430,17 +409,7 @@ pub(super) fn access_list_update_tx_with_plugin_authority(
         meta_data,
     );
     let mut builder = TransactionBuilder::default()
-        .input(
-            CellInput::new_builder()
-                .previous_output(meta_out_point)
-                .build(),
-        )
-        .output(typed_output(
-            &cell_lock.script,
-            &meta.script,
-            100_000_000_000,
-        ))
-        .output_data(xudt_meta_data_with_authority(CONFIG_ACCESS_ENABLED, Some(authority)).pack())
+        .cell_dep(cell_dep(meta_out_point))
         .cell_dep(cell_dep_for_script(&cell_lock))
         .cell_dep(cell_dep_for_script(&plugin))
         .cell_dep(cell_dep_for_script(&meta))

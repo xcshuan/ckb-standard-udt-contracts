@@ -15,7 +15,7 @@ fn access_list_rejects_unauthorized_update() {
 }
 
 #[test]
-fn access_list_update_accepts_mint_authority() {
+fn access_list_update_rejects_mint_authority() {
     let case = access_list_update_tx_with_mint_authority(
         CONFIG_ACCESS_ENABLED,
         true,
@@ -23,11 +23,11 @@ fn access_list_update_accepts_mint_authority() {
         vec![full_domain_shard(vec![entry(0x10)])],
     );
 
-    expect_tx_pass(&case.context, &case.tx);
+    expect_tx_fail_with_code(&case.context, &case.tx, "error code 50");
 }
 
 #[test]
-fn access_list_mint_authority_fallback_survives_broken_access_authority() {
+fn access_list_mint_authority_cannot_bypass_broken_access_authority() {
     let mut context = Context::default();
     let authority = always_success_lock(&mut context, Bytes::from(vec![1u8]));
     let cell_lock = always_success_lock(&mut context, Bytes::from(vec![2u8]));
@@ -93,7 +93,7 @@ fn access_list_mint_authority_fallback_survives_broken_access_authority() {
         .build();
     let tx = context.complete_tx(tx);
 
-    expect_tx_pass(&context, &tx);
+    expect_tx_fail_with_code(&context, &tx, "error code 51");
 }
 
 #[test]

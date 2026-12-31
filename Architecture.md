@@ -143,7 +143,8 @@ The canonical parsed metadata structs live in `lib/types`.
 
 - config flags;
 - current supply;
-- optional maximum supply (last wire field in both tables);
+- optional maximum supply (penultimate wire field in both tables);
+- optional admin authority (last wire field in both tables);
 - display metadata fields;
 - mint authority;
 - metadata authority.
@@ -266,7 +267,7 @@ holder to destroy their own token cells without mint authority. User destruction
 does not reduce tracked `current_supply`; only protocol burn does.
 
 Metadata cells themselves can be destroyed only in supply-tracked mode when
-`current_supply == 0`, and only with `mint_authority`. This is a state-cell
+`current_supply == 0`, and only with `admin_authority`. This is a state-cell
 cleanup path for reclaiming occupied CKB, not a token burn. For xUDT metadata,
 if access mode is still enabled, the same transaction must consume full-domain
 AccessList inputs and must leave no AccessList outputs bound to the destroyed
@@ -443,26 +444,25 @@ Contracts decide when an authority is required.
 Authority checks are performed through the shared `AuthorityVerifier`. A
 contract builds one verifier for a validation path and asks it for the
 authorities required by the fields that changed. The verifier caches repeated
-checks, so a fallback or multi-field update does not re-scan or re-execute the
+checks, so a pause or multi-field update does not re-scan or re-execute the
 same authority descriptor unnecessarily.
 
-`mint_authority` is the strongest authority. It controls:
+Each changed field is checked against the input roles. A role assigned in
+the output cannot authorize that transaction. One descriptor can hold multiple roles.
 
-- mint;
-- protocol burn;
-- supply-changing metadata updates;
-- mint authority changes;
-- extension list changes.
+- `admin_authority` assigns and revokes business roles, rotates the admin,
+  approves unchanged metadata spends and reclaims eligible zero-supply metadata.
+  On xUDT it also controls extensions, mode transitions and resumption.
+- `mint_authority` authorizes subsequent mint and tracked protocol burn.
+- `metadata_authority` edits name, symbol, URI and extra data.
+- `access_authority` edits and reshapes active lists without changing mode.
+  Either access or admin can pause xUDT.
 
-It also acts as a fallback authority for metadata and access-state updates.
-This keeps a token administrator from being locked out when narrower metadata or
-access authorities are absent or fail to authorize.
-
-Consuming an existing metadata or AccessList state cell requires an applicable
-authority even if the transaction is a no-op update. For metadata updates this
-base unlock check happens before field-specific checks; field-specific checks
-then add stronger requirements such as mint authority for supply changes,
-mint-authority changes, or extension-list changes.
+A handover needs the outgoing admin alone. A configured admin cannot be
+cleared (53). Omitting admin at creation fixes the roles and prevents
+metadata reclamation. In that case xUDT requires no access authority, no
+active list and no pause at creation. Creating an active list uses the
+output admin for the AccessList check. See [role rules](docs/authority-design.md).
 
 ## Extension Architecture
 
@@ -472,7 +472,7 @@ xUDT supports dynamic extensions configured in metadata.
 
 - extension metadata must decode correctly;
 - extensions must be sorted and unique;
-- changing the extension list requires mint authority.
+- changing the extension list requires admin authority.
 
 `xudt` owns extension execution:
 

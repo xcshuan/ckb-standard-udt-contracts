@@ -40,17 +40,33 @@ pub fn validate_update(
         }
     }
 
-    let mut verifier = AuthorityVerifier::new();
-    verifier
-        .require_with_fallback(
-            input.metadata_authority.as_ref(),
-            input.mint_authority.as_ref(),
-        )
-        .map_err(map_script_error)?;
+    if input.admin_authority.is_some() && output.admin_authority.is_none() {
+        return Err(Error::AdminRemoval);
+    }
 
-    let supply_or_mint_authority_changed = input.current_supply != output.current_supply
-        || input.mint_authority != output.mint_authority;
-    if supply_or_mint_authority_changed {
+    // Check each affected role against the input. A new authority cannot
+    // approve its own appointment or exercise it during this transaction.
+    let mut verifier = AuthorityVerifier::new();
+    let roles_changed = input.admin_authority != output.admin_authority
+        || input.mint_authority != output.mint_authority
+        || input.metadata_authority != output.metadata_authority;
+    if roles_changed || input == output {
+        verifier
+            .require(input.admin_authority.as_ref())
+            .map_err(map_script_error)?;
+    }
+
+    if input.name != output.name
+        || input.symbol != output.symbol
+        || input.uri != output.uri
+        || input.extra_data != output.extra_data
+    {
+        verifier
+            .require(input.metadata_authority.as_ref())
+            .map_err(map_script_error)?;
+    }
+
+    if input.current_supply != output.current_supply {
         verifier
             .require(input.mint_authority.as_ref())
             .map_err(map_script_error)?;
@@ -70,7 +86,7 @@ pub fn validate_destroy(input: &SudtMeta, meta_type_hash: &[u8; 32]) -> Result<(
 
     let mut verifier = AuthorityVerifier::new();
     verifier
-        .require(input.mint_authority.as_ref())
+        .require(input.admin_authority.as_ref())
         .map_err(map_script_error)
 }
 

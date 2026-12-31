@@ -47,3 +47,9 @@ pub fn xudt_meta_data_with_authorities(
         extensions,
     )
 }
+
+pub fn with_xudt_admin(data: Bytes, admin: Option<Authority>) -> Bytes {
+    let mut meta = standard_udt_types::metadata::XudtMeta::from_slice(&data).unwrap();
+    meta.admin_authority = admin;
+    meta.to_bytes().unwrap().into()
+}

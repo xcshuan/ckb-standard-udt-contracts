@@ -24,6 +24,7 @@ fn empty_sudt(config_flags: u8, current_supply: u128) -> SudtMeta {
         config_flags,
         current_supply,
         max_supply: None,
+        admin_authority: None,
         decimals: 8,
         name: Vec::new(),
         symbol: Vec::new(),
@@ -39,6 +40,7 @@ fn empty_xudt(config_flags: u8, current_supply: u128) -> XudtMeta {
         config_flags,
         current_supply,
         max_supply: None,
+        admin_authority: None,
         decimals: 8,
         name: Vec::new(),
         symbol: Vec::new(),
@@ -372,8 +374,8 @@ fn max_supply_roundtrips_and_validates_both_tables() {
         let xb = x.to_bytes().unwrap();
         assert_eq!(SudtMeta::from_slice(&sb).unwrap(), s);
         assert_eq!(XudtMeta::from_slice(&xb).unwrap(), x);
-        assert_eq!(sb.len(), if limit.is_some() { 94 } else { 78 });
-        assert_eq!(xb.len(), if limit.is_some() { 106 } else { 90 });
+        assert_eq!(sb.len(), if limit.is_some() { 98 } else { 82 });
+        assert_eq!(xb.len(), if limit.is_some() { 110 } else { 94 });
     }
     let mut s = empty_sudt(0, 0);
     let mut x = empty_xudt(0, 0);
@@ -504,4 +506,22 @@ fn proof_header_requires_exact_offsets_count_length_and_order() {
         AccessListRange::from_shard_header(&bad, bytes.len()),
         Err(Error::AccessListInvalidRange)
     );
+}
+
+#[test]
+fn reject_pre_admin_layouts() {
+    // Default encodings from the cap-only schema (600ab5c).
+    assert!(SudtMeta::from_slice(&[
+        78, 0, 0, 0, 44, 0, 0, 0, 45, 0, 0, 0, 61, 0, 0, 0, 62, 0, 0, 0, 66, 0, 0, 0, 70, 0, 0, 0,
+        74, 0, 0, 0, 78, 0, 0, 0, 78, 0, 0, 0, 78, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    ])
+    .is_err());
+    assert!(XudtMeta::from_slice(&[
+        90, 0, 0, 0, 52, 0, 0, 0, 53, 0, 0, 0, 69, 0, 0, 0, 70, 0, 0, 0, 74, 0, 0, 0, 78, 0, 0, 0,
+        82, 0, 0, 0, 86, 0, 0, 0, 86, 0, 0, 0, 86, 0, 0, 0, 86, 0, 0, 0, 90, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        4, 0, 0, 0,
+    ])
+    .is_err());
 }

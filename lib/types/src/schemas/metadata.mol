@@ -29,6 +29,7 @@ table SudtMeta {
     mint_authority: AuthorityOpt,
     metadata_authority: AuthorityOpt,
     max_supply: Uint128Opt,
+    admin_authority: AuthorityOpt,
 }
 
 table XudtMeta {
@@ -44,6 +45,7 @@ table XudtMeta {
     access_authority: AuthorityOpt,
     extensions: ExtensionVec,
     max_supply: Uint128Opt,
+    admin_authority: AuthorityOpt,
 }
 
 struct AccessListRange {

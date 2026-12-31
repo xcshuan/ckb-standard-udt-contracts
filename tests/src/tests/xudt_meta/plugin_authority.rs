@@ -14,14 +14,10 @@ fn xudt_meta_access_update_with_plugin_authority(plugin_name: &str, spawn: bool)
         };
         let access_list = access_list_script(context, meta.script_hash);
         (
-            xudt_meta_data(0, 0, None, None, Some(authority.clone()), Vec::new()),
-            xudt_meta_data(
+            governed_meta(0, authority.clone()),
+            governed_meta(
                 CONFIG_ACCESS_ENABLED | CONFIG_ACCESS_WHITELIST | CONFIG_PAUSED,
-                0,
-                None,
-                None,
-                Some(authority),
-                Vec::new(),
+                authority,
             ),
             vec![
                 ExtraCell::Output {
@@ -51,7 +47,7 @@ fn xudt_meta_access_update_with_dynamic_linking_authority_denies() {
 }
 
 #[test]
-fn xudt_meta_mint_authority_fallback_survives_broken_access_authority() {
+fn xudt_meta_mint_authority_cannot_bypass_broken_access_authority() {
     let case = update_meta_tx(|context, lock, meta| {
         let plugin =
             deploy_data_script(context, "authority-dl-allow", Bytes::from_static(b"allow"));
@@ -84,7 +80,7 @@ fn xudt_meta_mint_authority_fallback_survives_broken_access_authority() {
         )
     });
 
-    expect_tx_pass(&case.context, &case.tx);
+    expect_tx_fail_with_code(&case.context, &case.tx, "error code 50");
 }
 
 #[test]

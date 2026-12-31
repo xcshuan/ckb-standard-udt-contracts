@@ -44,16 +44,8 @@ fn sudt_meta_rejects_supply_delta_mismatch() {
 
 #[test]
 fn sudt_meta_destroy_accepts_tracked_zero_supply() {
-    let (context, tx) = destroy_meta_tx_with_data(|lock_hash| {
-        sudt_meta_data(
-            CONFIG_SUPPLY_TRACKED,
-            0,
-            Some(input_lock_authority(lock_hash)),
-            None,
-            Vec::new(),
-            Vec::new(),
-        )
-    });
+    let (context, tx) =
+        destroy_meta_tx_with_data(|lock_hash| admin_meta(CONFIG_SUPPLY_TRACKED, 0, lock_hash));
 
     expect_tx_pass(&context, &tx);
 }
@@ -61,16 +53,7 @@ fn sudt_meta_destroy_accepts_tracked_zero_supply() {
 #[test]
 fn sudt_meta_destroy_rejects_same_token_udt_outputs() {
     let (context, tx) = destroy_meta_tx_with_udt_output(
-        |lock_hash| {
-            sudt_meta_data(
-                CONFIG_SUPPLY_TRACKED,
-                0,
-                Some(input_lock_authority(lock_hash)),
-                None,
-                Vec::new(),
-                Vec::new(),
-            )
-        },
+        |lock_hash| admin_meta(CONFIG_SUPPLY_TRACKED, 0, lock_hash),
         1,
     );
 
@@ -78,7 +61,7 @@ fn sudt_meta_destroy_rejects_same_token_udt_outputs() {
 }
 
 #[test]
-fn sudt_meta_destroy_rejects_metadata_authority_without_mint_authority() {
+fn sudt_meta_destroy_rejects_metadata_authority_without_admin_authority() {
     let (context, tx) = destroy_meta_tx_with_data(|lock_hash| {
         sudt_meta_data(
             CONFIG_SUPPLY_TRACKED,
@@ -95,32 +78,15 @@ fn sudt_meta_destroy_rejects_metadata_authority_without_mint_authority() {
 
 #[test]
 fn sudt_meta_destroy_rejects_tracked_nonzero_supply() {
-    let (context, tx) = destroy_meta_tx_with_data(|lock_hash| {
-        sudt_meta_data(
-            CONFIG_SUPPLY_TRACKED,
-            1,
-            Some(input_lock_authority(lock_hash)),
-            None,
-            Vec::new(),
-            Vec::new(),
-        )
-    });
+    let (context, tx) =
+        destroy_meta_tx_with_data(|lock_hash| admin_meta(CONFIG_SUPPLY_TRACKED, 1, lock_hash));
 
     expect_tx_fail_with_code(&context, &tx, "error code 31");
 }
 
 #[test]
 fn sudt_meta_destroy_rejects_untracked_zero_supply() {
-    let (context, tx) = destroy_meta_tx_with_data(|lock_hash| {
-        sudt_meta_data(
-            0,
-            0,
-            Some(input_lock_authority(lock_hash)),
-            None,
-            Vec::new(),
-            Vec::new(),
-        )
-    });
+    let (context, tx) = destroy_meta_tx_with_data(|lock_hash| admin_meta(0, 0, lock_hash));
 
     expect_tx_fail_with_code(&context, &tx, "error code 31");
 }
@@ -130,16 +96,15 @@ fn sudt_meta_update_rejects_mint_authority_recreation() {
     let (context, tx) = update_meta_tx_with_data(|lock_hash, _| {
         (
             tracked_meta_data(0),
-            sudt_meta_data(
-                CONFIG_SUPPLY_TRACKED,
-                0,
-                Some(input_lock_authority(lock_hash)),
-                None,
-                Vec::new(),
-                Vec::new(),
-            ),
+            admin_meta(CONFIG_SUPPLY_TRACKED, 0, lock_hash),
         )
     });
 
     expect_tx_fail_with_code(&context, &tx, "error code 50");
+}
+
+fn admin_meta(flags: u8, supply: u128, hash: [u8; 32]) -> Bytes {
+    let mut meta = SudtMeta::from_slice(&build_sudt_meta_bytes(flags, supply, None, None)).unwrap();
+    meta.admin_authority = Some(input_lock_authority(hash));
+    meta.to_bytes().unwrap().into()
 }

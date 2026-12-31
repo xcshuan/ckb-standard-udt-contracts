@@ -56,12 +56,15 @@ pub fn main() -> Result<(), Error> {
     };
     validate_shards_for_modes(input_mode, output_mode, input_shards, output_shards)?;
 
-    let mut verifier = AuthorityVerifier::new();
-    verifier
-        .require_with_fallback(
-            meta_context.access_authority.as_ref(),
-            meta_context.mint_authority.as_ref(),
-        )
+    // Mode transitions include initial creation and active-list removal.
+    // Keeping the mode requires access authority even for a full rewrite.
+    let authority = if input_mode == output_mode {
+        meta_context.access_authority.as_ref()
+    } else {
+        meta_context.admin_authority.as_ref()
+    };
+    AuthorityVerifier::new()
+        .require(authority)
         .map_err(map_script_error)
 }
 

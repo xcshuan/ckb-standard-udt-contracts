@@ -55,9 +55,9 @@ It validates:
 - initial tracked supply on creation;
 - supply delta consistency on update;
 - zero-supply metadata destruction in tracked-supply mode;
-- mint authority changes;
+- admin approval for role changes;
 - metadata field changes;
-- metadata authority checks, with `mint_authority` as a fallback authority.
+- metadata authority checks for display fields.
 
 It does not validate transfers or token ownership. Those are handled by `sudt`.
 
@@ -81,7 +81,7 @@ validates that the metadata supply matches the transaction token delta and that
 `mint_authority` authorizes the supply change.
 
 An sUDT metadata cell can be destroyed to reclaim CKB only when supply tracking
-is enabled, `current_supply` is zero, and `mint_authority` authorizes the
+is enabled, `current_supply` is zero, and `admin_authority` authorizes the
 transaction.
 
 ### `xudt-meta`
@@ -103,7 +103,7 @@ It validates:
 - pause-state changes;
 - access authority changes;
 - extension list changes;
-- mint authority and metadata authority checks;
+- role checks for governance, supply, display fields and access;
 - full-domain AccessList requirements when enabling, disabling, or replacing
   access mode.
 - full-domain AccessList input and empty bound AccessList output requirements
@@ -135,7 +135,7 @@ cell, the negative delta is user destruction. Protocol burns, minting, and
 supply-changing metadata updates still require the proper authority path.
 
 An xUDT metadata cell can be destroyed to reclaim CKB only when supply tracking
-is enabled, `current_supply` is zero, and `mint_authority` authorizes the
+is enabled, `current_supply` is zero, and `admin_authority` authorizes the
 transaction. If access mode is enabled, the transaction must also consume
 full-domain AccessList inputs and leave no AccessList outputs bound to the
 destroyed metadata cell.
@@ -154,7 +154,7 @@ It validates:
 - same-contiguous-coverage consistency for partial updates;
 - full-domain requirements for AccessList creation, mode replacement, and
   active-mode destruction;
-- access authority checks, with `mint_authority` as a fallback authority.
+- admin for mode transitions and access for same-mode updates.
 
 The token and metadata scripts use AccessList cells, but they do not own the
 linked-list/shard invariants. Those invariants belong to the `access-list` type
@@ -190,11 +190,12 @@ The Rust-facing parsed types live under `lib/types/src/metadata`.
 - `extra_data`;
 - `mint_authority`;
 - `metadata_authority`;
-- `max_supply` (optional, last field).
+- `max_supply` (optional);
+- `admin_authority` (optional, last field).
 
 ### xUDT Metadata Fields
 
-`XudtMeta` contains all sUDT metadata fields plus, before the final `max_supply`:
+`XudtMeta` contains all sUDT metadata fields plus, before `max_supply`:
 
 - `access_authority`;
 - `extensions`.
@@ -247,7 +248,7 @@ input/output script hash. For executable extensions, the script locates and
   configures the extension code, and its args are passed as extension data.
 
 The extension list must be sorted by `(extension_type, script_hash)` and must
-not contain duplicates. Changing the extension list requires mint authority.
+not contain duplicates. Changing the extension list requires admin authority.
 
 Presence extensions do not execute extra code. `xudt` only requires that the
 transaction contains the configured script hash in the matching source:
@@ -313,11 +314,11 @@ Choose `decimals` at creation. Both metadata scripts reject any later change
 with error 37, even during an authorized mint or metadata edit. Keep this
 field read-only in update forms and preserve the original byte in every update.
 
-Both tables end in `max_supply: Uint128Opt`. Only tracked assets may set a cap.
+Both tables end in `max_supply: Uint128Opt` followed by `admin_authority: AuthorityOpt`. Only tracked assets may set a cap.
 The cap is immutable, including its presence. It bounds initial and subsequent
 `current_supply` in base units. Zero forbids issuance. An empty option means
 uncapped. Protocol burns restore headroom, holder destruction does not.
-Select codecs by deployment: the new strict tables reject old 9/11-field data.
+Select codecs by deployment. Strict tables reject old 9/11 and 10/12-field data.
 Existing assets keep their original scripts and codec.
 
 For tracked supply:
@@ -338,9 +339,9 @@ delta is a protocol burn and tracked supply must decrease by that delta. If no
 metadata input cell is consumed, holders may destroy token cells without
 decreasing tracked supply.
 
-Fixed supply can be represented by minting the target amount and then removing
-`mint_authority`. After that, no further authorized mint or protocol burn can be
-performed.
+Clearing mint disables subsequent issuance and protocol burn until the admin
+reappoints mint. There is no separate permanent issuance switch. For an
+initial distribution with no future mint, omit both admin and mint at creation.
 
 ## Access Modes
 
@@ -393,9 +394,22 @@ Supported authority types:
   linking and asked to authorize;
 - `Spawn`: the referenced executable script is spawned and asked to authorize.
 
-`mint_authority` is the strongest metadata authority. It can authorize supply
-changes and also acts as a fallback for metadata/access authority controlled
-updates when the narrower authority is absent or does not authorize.
+Each changed field is checked against the input roles. A role assigned in
+the output cannot authorize that transaction. One descriptor can hold multiple roles.
+
+- `admin_authority` assigns and revokes business roles, rotates the admin,
+  approves unchanged metadata spends and reclaims eligible zero-supply metadata.
+  On xUDT it also controls extensions, mode transitions and resumption.
+- `mint_authority` authorizes subsequent mint and tracked protocol burn.
+- `metadata_authority` edits name, symbol, URI and extra data.
+- `access_authority` edits and reshapes active lists without changing mode.
+  Either access or admin can pause xUDT.
+
+A handover needs the outgoing admin alone. A configured admin cannot be
+cleared (53). Omitting admin at creation fixes the roles and prevents
+metadata reclamation. In that case xUDT requires no access authority, no
+active list and no pause at creation. Creating an active list uses the
+output admin for the AccessList check. See [role rules](docs/authority-design.md).
 
 Contracts use the shared `AuthorityVerifier` from `lib/script-utils` to perform
 authority checks. A validation path reuses one verifier so repeated authority

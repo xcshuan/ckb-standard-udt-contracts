@@ -209,7 +209,12 @@ fn xudt_untracked_burn_with_meta_input_does_not_require_mint_authority() {
             &fixture.xudt.script,
             100_000_000_000,
         ))
-        .output_data(meta_data.pack())
+        .output_data({
+            let mut edited =
+                standard_udt_types::metadata::XudtMeta::from_slice(&meta_data).unwrap();
+            edited.name = b"new name".to_vec();
+            Bytes::from(edited.to_bytes().unwrap()).pack()
+        })
         .output_data(udt_amount_bytes(40).pack())
         .build();
     let tx = fixture.complete(tx);

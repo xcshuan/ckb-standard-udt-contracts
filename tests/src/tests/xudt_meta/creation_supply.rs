@@ -90,7 +90,7 @@ fn xudt_meta_ignores_fake_data2_udt_outputs() {
 }
 
 #[test]
-fn xudt_meta_mint_authority_can_update_metadata() {
+fn xudt_meta_mint_authority_cannot_update_metadata() {
     let case = update_meta_tx(|_, lock, _| {
         let authority = input_lock_authority(lock.script_hash);
         (
@@ -103,5 +103,5 @@ fn xudt_meta_mint_authority_can_update_metadata() {
         )
     });
 
-    expect_tx_pass(&case.context, &case.tx);
+    expect_tx_fail_with_code(&case.context, &case.tx, "error code 50");
 }

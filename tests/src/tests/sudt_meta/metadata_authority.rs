@@ -82,7 +82,7 @@ fn sudt_meta_update_metadata_change_with_input_lock_authority_passes() {
 }
 
 #[test]
-fn sudt_meta_mint_authority_can_update_metadata() {
+fn sudt_meta_mint_authority_cannot_update_metadata() {
     let (context, tx) = update_meta_tx_with_data(|lock_hash, _| {
         let authority = input_lock_authority(lock_hash);
         (
@@ -105,11 +105,11 @@ fn sudt_meta_mint_authority_can_update_metadata() {
         )
     });
 
-    expect_tx_pass(&context, &tx);
+    expect_tx_fail_with_code(&context, &tx, "error code 50");
 }
 
 #[test]
-fn sudt_meta_mint_authority_fallback_survives_broken_metadata_authority() {
+fn sudt_meta_mint_authority_cannot_bypass_broken_metadata_authority() {
     let (context, tx) = update_meta_tx_with_locks(|context, lock_hash, _| {
         let output_lock = always_success_lock(context);
         let plugin =
@@ -137,7 +137,7 @@ fn sudt_meta_mint_authority_fallback_survives_broken_metadata_authority() {
         )
     });
 
-    expect_tx_pass(&context, &tx);
+    expect_tx_fail_with_code(&context, &tx, "error code 51");
 }
 
 #[test]
@@ -229,7 +229,7 @@ fn sudt_meta_decimals_are_immutable_even_for_authorized_edits() {
                         flags,
                         0,
                         issuer.then_some(authority.clone()),
-                        (!issuer).then_some(authority),
+                        Some(authority),
                     );
                     let mut meta = SudtMeta::from_slice(&data).unwrap();
                     meta.decimals = 8;
@@ -249,7 +249,7 @@ fn sudt_meta_decimals_are_immutable_even_for_authorized_edits() {
 }
 
 #[test]
-fn sudt_mint_can_assign_an_absent_editor_without_recipient_approval() {
+fn sudt_mint_cannot_assign_an_absent_editor() {
     let (context, tx) = update_meta_tx_with_data(|lock_hash, _| {
         let mint = Some(input_lock_authority(lock_hash));
         let editor = Some(input_lock_authority([42; 32]));
@@ -258,5 +258,71 @@ fn sudt_mint_can_assign_an_absent_editor_without_recipient_approval() {
             build_sudt_meta_bytes(0, 0, mint, editor),
         )
     });
-    expect_tx_pass(&context, &tx);
+    expect_tx_fail_with_code(&context, &tx, "error code 50");
+}
+
+#[test]
+fn sudt_role_changes_use_only_the_input_admin() {
+    for (before, after, err) in [
+        (1, 2, None),
+        (2, 1, Some("error code 51")),
+        (0, 1, Some("error code 50")),
+        (1, 0, Some("error code 53")),
+    ] {
+        let (context, tx) = update_meta_tx_with_data(|lock_hash, _| {
+            let data = |role| {
+                let mut meta = SudtMeta::from_slice(&tracked_meta_data(0)).unwrap();
+                meta.admin_authority = match role {
+                    0 => None,
+                    1 => Some(input_lock_authority(lock_hash)),
+                    _ => Some(input_lock_authority([42; 32])),
+                };
+                meta.to_bytes().unwrap().into()
+            };
+            (data(before), data(after))
+        });
+        if let Some(code) = err {
+            expect_tx_fail_with_code(&context, &tx, code)
+        } else {
+            expect_tx_pass(&context, &tx);
+        }
+    }
+}
+
+#[test]
+fn sudt_admin_can_reappoint_mint_but_cannot_use_new_editor_in_same_tx() {
+    for edit in [true, false] {
+        let (context, tx) = update_meta_tx_with_data(|hash, _| {
+            let mut meta = SudtMeta::from_slice(&tracked_meta_data(0)).unwrap();
+            meta.admin_authority = Some(input_lock_authority(hash));
+            let input = meta.to_bytes().unwrap();
+            meta.mint_authority = Some(input_lock_authority([44; 32]));
+            meta.metadata_authority = meta.admin_authority.clone();
+            if edit {
+                meta.name = b"new".to_vec();
+            }
+            (input.into(), meta.to_bytes().unwrap().into())
+        });
+        if edit {
+            expect_tx_fail_with_code(&context, &tx, "error code 50");
+        } else {
+            expect_tx_pass(&context, &tx);
+        }
+    }
+}
+
+#[test]
+fn sudt_mint_alone_cannot_destroy_or_rebuild_meta() {
+    let data = |hash| {
+        build_sudt_meta_bytes(
+            CONFIG_SUPPLY_TRACKED,
+            0,
+            Some(input_lock_authority(hash)),
+            None,
+        )
+    };
+    let (context, tx) = destroy_meta_tx_with_data(data);
+    expect_tx_fail_with_code(&context, &tx, "error code 50");
+    let (context, tx) = update_meta_tx_with_data(|hash, _| (data(hash), data(hash)));
+    expect_tx_fail_with_code(&context, &tx, "error code 50");
 }

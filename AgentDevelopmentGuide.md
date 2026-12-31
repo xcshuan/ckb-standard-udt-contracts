@@ -183,7 +183,7 @@ Owns:
 - immutable supply-tracking mode;
 - tracked supply consistency;
 - metadata field changes;
-- metadata and mint authority checks for metadata updates.
+- admin, metadata and mint checks for metadata updates.
 
 Does not own:
 
@@ -321,17 +321,29 @@ Shared utilities can answer:
 Contracts must decide:
 
 - whether authority is needed for this operation;
-- which authority field is primary;
-- whether `mint_authority` is allowed as fallback.
+- which input roles must authorize each change.
 
-Current policy:
+Current policy
 
-- `mint_authority` controls mint, protocol burn, supply changes, mint authority
-  changes, and xUDT extension list changes;
-- `mint_authority` can also authorize metadata and access-state updates as a
-  fallback;
-- user destruction does not require mint authority because it does not consume
-  the metadata input cell.
+Each changed field is checked against the input roles. A role assigned in
+the output cannot authorize that transaction. One descriptor can hold multiple roles.
+
+- `admin_authority` assigns and revokes business roles, rotates the admin,
+  approves unchanged metadata spends and reclaims eligible zero-supply metadata.
+  On xUDT it also controls extensions, mode transitions and resumption.
+- `mint_authority` authorizes subsequent mint and tracked protocol burn.
+- `metadata_authority` edits name, symbol, URI and extra data.
+- `access_authority` edits and reshapes active lists without changing mode.
+  Either access or admin can pause xUDT.
+
+A handover needs the outgoing admin alone. A configured admin cannot be
+cleared (53). Omitting admin at creation fixes the roles and prevents
+metadata reclamation. In that case xUDT requires no access authority, no
+active list and no pause at creation. Creating an active list uses the
+output admin for the AccessList check. See [role rules](docs/authority-design.md).
+
+
+Holder destruction without a metadata input requires no mint authority.
 
 ## Supply Rules
 
@@ -383,7 +395,7 @@ xUDT extension execution belongs to `xudt`.
 When changing extensions:
 
 - preserve sorted and unique extension metadata;
-- require mint authority for extension list changes;
+- require admin authority for extension list changes;
 - keep extension execution fail-closed;
 - pass operation context consistently to dynamic-linking and spawn extensions.
 

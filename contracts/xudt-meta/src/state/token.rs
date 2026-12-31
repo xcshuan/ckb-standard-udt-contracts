@@ -5,7 +5,7 @@ use standard_udt_script_utils::{
 };
 
 use crate::{constants::XUDT_CODE_HASH, error::Error};
-use standard_udt_types::metadata::{XudtMeta, access_enabled, is_supply_tracked};
+use standard_udt_types::metadata::{XudtMeta, access_enabled, is_supply_tracked, paused};
 
 use super::access_list::has_full_domain_access_list_outputs;
 
@@ -18,6 +18,15 @@ pub fn validate_create(output_meta: &XudtMeta, meta_type_hash: &[u8; 32]) -> Res
         }
     } else if output_meta.current_supply != 0 {
         return Err(Error::InvalidSupply);
+    }
+
+    // A paused asset or a live list needs an administrator to recover.
+    if output_meta.admin_authority.is_none()
+        && (paused(output_meta.config_flags)
+            || access_enabled(output_meta.config_flags)
+            || output_meta.access_authority.is_some())
+    {
+        return Err(Error::AuthorityMissing);
     }
 
     if access_enabled(output_meta.config_flags)

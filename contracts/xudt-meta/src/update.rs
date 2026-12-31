@@ -38,52 +38,49 @@ pub fn validate_update(
         validate_supply_delta(input.current_supply, output.current_supply, meta_type_hash)?;
     }
 
+    if input.admin_authority.is_some() && output.admin_authority.is_none() {
+        return Err(Error::AdminRemoval);
+    }
+
+    // Check each affected role against the input. A new authority cannot
+    // approve its own appointment or exercise it during this transaction.
     let mut verifier = AuthorityVerifier::new();
-    verifier
-        .require_any(&[
-            input.metadata_authority.as_ref(),
-            input.access_authority.as_ref(),
-            input.mint_authority.as_ref(),
-        ])
-        .map_err(map_script_error)?;
-
-    let access_state_changed = access_enabled(input.config_flags)
-        != access_enabled(output.config_flags)
-        || whitelist_mode(input.config_flags) != whitelist_mode(output.config_flags)
-        || paused(input.config_flags) != paused(output.config_flags)
+    let roles_changed = input.admin_authority != output.admin_authority
+        || input.mint_authority != output.mint_authority
+        || input.metadata_authority != output.metadata_authority
         || input.access_authority != output.access_authority;
-    if access_state_changed {
+    let mode_changed = access_enabled(input.config_flags) != access_enabled(output.config_flags)
+        || whitelist_mode(input.config_flags) != whitelist_mode(output.config_flags);
+    let resume = paused(input.config_flags) && !paused(output.config_flags);
+    if roles_changed
+        || mode_changed
+        || resume
+        || input.extensions != output.extensions
+        || input == output
+    {
         verifier
-            .require_with_fallback(
+            .require(input.admin_authority.as_ref())
+            .map_err(map_script_error)?;
+    } else if !paused(input.config_flags) && paused(output.config_flags) {
+        verifier
+            .require_any(&[
+                input.admin_authority.as_ref(),
                 input.access_authority.as_ref(),
-                input.mint_authority.as_ref(),
-            )
+            ])
             .map_err(map_script_error)?;
     }
 
-    if input.extensions != output.extensions {
-        verifier
-            .require(input.mint_authority.as_ref())
-            .map_err(map_script_error)?;
-    }
-
-    let metadata_changed = input.name != output.name
+    if input.name != output.name
         || input.symbol != output.symbol
         || input.uri != output.uri
         || input.extra_data != output.extra_data
-        || input.metadata_authority != output.metadata_authority;
-    if metadata_changed {
+    {
         verifier
-            .require_with_fallback(
-                input.metadata_authority.as_ref(),
-                input.mint_authority.as_ref(),
-            )
+            .require(input.metadata_authority.as_ref())
             .map_err(map_script_error)?;
     }
 
-    let supply_or_mint_authority_changed = input.current_supply != output.current_supply
-        || input.mint_authority != output.mint_authority;
-    if supply_or_mint_authority_changed {
+    if input.current_supply != output.current_supply {
         verifier
             .require(input.mint_authority.as_ref())
             .map_err(map_script_error)?;
@@ -115,7 +112,7 @@ pub fn validate_destroy(input: &XudtMeta, meta_type_hash: &[u8; 32]) -> Result<(
 
     let mut verifier = AuthorityVerifier::new();
     verifier
-        .require(input.mint_authority.as_ref())
+        .require(input.admin_authority.as_ref())
         .map_err(map_script_error)
 }
 

@@ -1702,6 +1702,7 @@ impl ::core::fmt::Display for SudtMeta {
             self.metadata_authority()
         )?;
         write!(f, ", {}: {}", "max_supply", self.max_supply())?;
+        write!(f, ", {}: {}", "admin_authority", self.admin_authority())?;
         let extra_count = self.count_extra_fields();
         if extra_count != 0 {
             write!(f, ", .. ({} fields)", extra_count)?;
@@ -1716,12 +1717,12 @@ impl ::core::default::Default for SudtMeta {
     }
 }
 impl SudtMeta {
-    const DEFAULT_VALUE: [u8; 78] = [
-        78, 0, 0, 0, 44, 0, 0, 0, 45, 0, 0, 0, 61, 0, 0, 0, 62, 0, 0, 0, 66, 0, 0, 0, 70, 0, 0, 0,
-        74, 0, 0, 0, 78, 0, 0, 0, 78, 0, 0, 0, 78, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    const DEFAULT_VALUE: [u8; 82] = [
+        82, 0, 0, 0, 48, 0, 0, 0, 49, 0, 0, 0, 65, 0, 0, 0, 66, 0, 0, 0, 70, 0, 0, 0, 74, 0, 0, 0,
+        78, 0, 0, 0, 82, 0, 0, 0, 82, 0, 0, 0, 82, 0, 0, 0, 82, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
     ];
-    pub const FIELD_COUNT: usize = 10;
+    pub const FIELD_COUNT: usize = 11;
     pub fn total_size(&self) -> usize {
         molecule::unpack_number(self.as_slice()) as usize
     }
@@ -1795,11 +1796,17 @@ impl SudtMeta {
     pub fn max_supply(&self) -> Uint128Opt {
         let slice = self.as_slice();
         let start = molecule::unpack_number(&slice[40..]) as usize;
+        let end = molecule::unpack_number(&slice[44..]) as usize;
+        Uint128Opt::new_unchecked(self.0.slice(start..end))
+    }
+    pub fn admin_authority(&self) -> AuthorityOpt {
+        let slice = self.as_slice();
+        let start = molecule::unpack_number(&slice[44..]) as usize;
         if self.has_extra_fields() {
-            let end = molecule::unpack_number(&slice[44..]) as usize;
-            Uint128Opt::new_unchecked(self.0.slice(start..end))
+            let end = molecule::unpack_number(&slice[48..]) as usize;
+            AuthorityOpt::new_unchecked(self.0.slice(start..end))
         } else {
-            Uint128Opt::new_unchecked(self.0.slice(start..))
+            AuthorityOpt::new_unchecked(self.0.slice(start..))
         }
     }
     pub fn as_reader<'r>(&'r self) -> SudtMetaReader<'r> {
@@ -1839,6 +1846,7 @@ impl molecule::prelude::Entity for SudtMeta {
             .mint_authority(self.mint_authority())
             .metadata_authority(self.metadata_authority())
             .max_supply(self.max_supply())
+            .admin_authority(self.admin_authority())
     }
 }
 #[derive(Clone, Copy)]
@@ -1875,6 +1883,7 @@ impl<'r> ::core::fmt::Display for SudtMetaReader<'r> {
             self.metadata_authority()
         )?;
         write!(f, ", {}: {}", "max_supply", self.max_supply())?;
+        write!(f, ", {}: {}", "admin_authority", self.admin_authority())?;
         let extra_count = self.count_extra_fields();
         if extra_count != 0 {
             write!(f, ", .. ({} fields)", extra_count)?;
@@ -1883,7 +1892,7 @@ impl<'r> ::core::fmt::Display for SudtMetaReader<'r> {
     }
 }
 impl<'r> SudtMetaReader<'r> {
-    pub const FIELD_COUNT: usize = 10;
+    pub const FIELD_COUNT: usize = 11;
     pub fn total_size(&self) -> usize {
         molecule::unpack_number(self.as_slice()) as usize
     }
@@ -1957,11 +1966,17 @@ impl<'r> SudtMetaReader<'r> {
     pub fn max_supply(&self) -> Uint128OptReader<'r> {
         let slice = self.as_slice();
         let start = molecule::unpack_number(&slice[40..]) as usize;
+        let end = molecule::unpack_number(&slice[44..]) as usize;
+        Uint128OptReader::new_unchecked(&self.as_slice()[start..end])
+    }
+    pub fn admin_authority(&self) -> AuthorityOptReader<'r> {
+        let slice = self.as_slice();
+        let start = molecule::unpack_number(&slice[44..]) as usize;
         if self.has_extra_fields() {
-            let end = molecule::unpack_number(&slice[44..]) as usize;
-            Uint128OptReader::new_unchecked(&self.as_slice()[start..end])
+            let end = molecule::unpack_number(&slice[48..]) as usize;
+            AuthorityOptReader::new_unchecked(&self.as_slice()[start..end])
         } else {
-            Uint128OptReader::new_unchecked(&self.as_slice()[start..])
+            AuthorityOptReader::new_unchecked(&self.as_slice()[start..])
         }
     }
 }
@@ -2021,6 +2036,7 @@ impl<'r> molecule::prelude::Reader<'r> for SudtMetaReader<'r> {
         AuthorityOptReader::verify(&slice[offsets[7]..offsets[8]], compatible)?;
         AuthorityOptReader::verify(&slice[offsets[8]..offsets[9]], compatible)?;
         Uint128OptReader::verify(&slice[offsets[9]..offsets[10]], compatible)?;
+        AuthorityOptReader::verify(&slice[offsets[10]..offsets[11]], compatible)?;
         Ok(())
     }
 }
@@ -2036,9 +2052,10 @@ pub struct SudtMetaBuilder {
     pub(crate) mint_authority: AuthorityOpt,
     pub(crate) metadata_authority: AuthorityOpt,
     pub(crate) max_supply: Uint128Opt,
+    pub(crate) admin_authority: AuthorityOpt,
 }
 impl SudtMetaBuilder {
-    pub const FIELD_COUNT: usize = 10;
+    pub const FIELD_COUNT: usize = 11;
     pub fn config_flags(mut self, v: Byte) -> Self {
         self.config_flags = v;
         self
@@ -2079,6 +2096,10 @@ impl SudtMetaBuilder {
         self.max_supply = v;
         self
     }
+    pub fn admin_authority(mut self, v: AuthorityOpt) -> Self {
+        self.admin_authority = v;
+        self
+    }
 }
 impl molecule::prelude::Builder for SudtMetaBuilder {
     type Entity = SudtMeta;
@@ -2095,6 +2116,7 @@ impl molecule::prelude::Builder for SudtMetaBuilder {
             + self.mint_authority.as_slice().len()
             + self.metadata_authority.as_slice().len()
             + self.max_supply.as_slice().len()
+            + self.admin_authority.as_slice().len()
     }
     fn write<W: molecule::io::Write>(&self, writer: &mut W) -> molecule::io::Result<()> {
         let mut total_size = molecule::NUMBER_SIZE * (Self::FIELD_COUNT + 1);
@@ -2119,6 +2141,8 @@ impl molecule::prelude::Builder for SudtMetaBuilder {
         total_size += self.metadata_authority.as_slice().len();
         offsets.push(total_size);
         total_size += self.max_supply.as_slice().len();
+        offsets.push(total_size);
+        total_size += self.admin_authority.as_slice().len();
         writer.write_all(&molecule::pack_number(total_size as molecule::Number))?;
         for offset in offsets.into_iter() {
             writer.write_all(&molecule::pack_number(offset as molecule::Number))?;
@@ -2133,6 +2157,7 @@ impl molecule::prelude::Builder for SudtMetaBuilder {
         writer.write_all(self.mint_authority.as_slice())?;
         writer.write_all(self.metadata_authority.as_slice())?;
         writer.write_all(self.max_supply.as_slice())?;
+        writer.write_all(self.admin_authority.as_slice())?;
         Ok(())
     }
     fn build(&self) -> Self::Entity {
@@ -2178,6 +2203,7 @@ impl ::core::fmt::Display for XudtMeta {
         write!(f, ", {}: {}", "access_authority", self.access_authority())?;
         write!(f, ", {}: {}", "extensions", self.extensions())?;
         write!(f, ", {}: {}", "max_supply", self.max_supply())?;
+        write!(f, ", {}: {}", "admin_authority", self.admin_authority())?;
         let extra_count = self.count_extra_fields();
         if extra_count != 0 {
             write!(f, ", .. ({} fields)", extra_count)?;
@@ -2192,13 +2218,13 @@ impl ::core::default::Default for XudtMeta {
     }
 }
 impl XudtMeta {
-    const DEFAULT_VALUE: [u8; 90] = [
-        90, 0, 0, 0, 52, 0, 0, 0, 53, 0, 0, 0, 69, 0, 0, 0, 70, 0, 0, 0, 74, 0, 0, 0, 78, 0, 0, 0,
-        82, 0, 0, 0, 86, 0, 0, 0, 86, 0, 0, 0, 86, 0, 0, 0, 86, 0, 0, 0, 90, 0, 0, 0, 0, 0, 0, 0,
+    const DEFAULT_VALUE: [u8; 94] = [
+        94, 0, 0, 0, 56, 0, 0, 0, 57, 0, 0, 0, 73, 0, 0, 0, 74, 0, 0, 0, 78, 0, 0, 0, 82, 0, 0, 0,
+        86, 0, 0, 0, 90, 0, 0, 0, 90, 0, 0, 0, 90, 0, 0, 0, 90, 0, 0, 0, 94, 0, 0, 0, 94, 0, 0, 0,
         0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-        4, 0, 0, 0,
+        0, 0, 0, 0, 4, 0, 0, 0,
     ];
-    pub const FIELD_COUNT: usize = 12;
+    pub const FIELD_COUNT: usize = 13;
     pub fn total_size(&self) -> usize {
         molecule::unpack_number(self.as_slice()) as usize
     }
@@ -2284,11 +2310,17 @@ impl XudtMeta {
     pub fn max_supply(&self) -> Uint128Opt {
         let slice = self.as_slice();
         let start = molecule::unpack_number(&slice[48..]) as usize;
+        let end = molecule::unpack_number(&slice[52..]) as usize;
+        Uint128Opt::new_unchecked(self.0.slice(start..end))
+    }
+    pub fn admin_authority(&self) -> AuthorityOpt {
+        let slice = self.as_slice();
+        let start = molecule::unpack_number(&slice[52..]) as usize;
         if self.has_extra_fields() {
-            let end = molecule::unpack_number(&slice[52..]) as usize;
-            Uint128Opt::new_unchecked(self.0.slice(start..end))
+            let end = molecule::unpack_number(&slice[56..]) as usize;
+            AuthorityOpt::new_unchecked(self.0.slice(start..end))
         } else {
-            Uint128Opt::new_unchecked(self.0.slice(start..))
+            AuthorityOpt::new_unchecked(self.0.slice(start..))
         }
     }
     pub fn as_reader<'r>(&'r self) -> XudtMetaReader<'r> {
@@ -2330,6 +2362,7 @@ impl molecule::prelude::Entity for XudtMeta {
             .access_authority(self.access_authority())
             .extensions(self.extensions())
             .max_supply(self.max_supply())
+            .admin_authority(self.admin_authority())
     }
 }
 #[derive(Clone, Copy)]
@@ -2368,6 +2401,7 @@ impl<'r> ::core::fmt::Display for XudtMetaReader<'r> {
         write!(f, ", {}: {}", "access_authority", self.access_authority())?;
         write!(f, ", {}: {}", "extensions", self.extensions())?;
         write!(f, ", {}: {}", "max_supply", self.max_supply())?;
+        write!(f, ", {}: {}", "admin_authority", self.admin_authority())?;
         let extra_count = self.count_extra_fields();
         if extra_count != 0 {
             write!(f, ", .. ({} fields)", extra_count)?;
@@ -2376,7 +2410,7 @@ impl<'r> ::core::fmt::Display for XudtMetaReader<'r> {
     }
 }
 impl<'r> XudtMetaReader<'r> {
-    pub const FIELD_COUNT: usize = 12;
+    pub const FIELD_COUNT: usize = 13;
     pub fn total_size(&self) -> usize {
         molecule::unpack_number(self.as_slice()) as usize
     }
@@ -2462,11 +2496,17 @@ impl<'r> XudtMetaReader<'r> {
     pub fn max_supply(&self) -> Uint128OptReader<'r> {
         let slice = self.as_slice();
         let start = molecule::unpack_number(&slice[48..]) as usize;
+        let end = molecule::unpack_number(&slice[52..]) as usize;
+        Uint128OptReader::new_unchecked(&self.as_slice()[start..end])
+    }
+    pub fn admin_authority(&self) -> AuthorityOptReader<'r> {
+        let slice = self.as_slice();
+        let start = molecule::unpack_number(&slice[52..]) as usize;
         if self.has_extra_fields() {
-            let end = molecule::unpack_number(&slice[52..]) as usize;
-            Uint128OptReader::new_unchecked(&self.as_slice()[start..end])
+            let end = molecule::unpack_number(&slice[56..]) as usize;
+            AuthorityOptReader::new_unchecked(&self.as_slice()[start..end])
         } else {
-            Uint128OptReader::new_unchecked(&self.as_slice()[start..])
+            AuthorityOptReader::new_unchecked(&self.as_slice()[start..])
         }
     }
 }
@@ -2528,6 +2568,7 @@ impl<'r> molecule::prelude::Reader<'r> for XudtMetaReader<'r> {
         AuthorityOptReader::verify(&slice[offsets[9]..offsets[10]], compatible)?;
         ExtensionVecReader::verify(&slice[offsets[10]..offsets[11]], compatible)?;
         Uint128OptReader::verify(&slice[offsets[11]..offsets[12]], compatible)?;
+        AuthorityOptReader::verify(&slice[offsets[12]..offsets[13]], compatible)?;
         Ok(())
     }
 }
@@ -2545,9 +2586,10 @@ pub struct XudtMetaBuilder {
     pub(crate) access_authority: AuthorityOpt,
     pub(crate) extensions: ExtensionVec,
     pub(crate) max_supply: Uint128Opt,
+    pub(crate) admin_authority: AuthorityOpt,
 }
 impl XudtMetaBuilder {
-    pub const FIELD_COUNT: usize = 12;
+    pub const FIELD_COUNT: usize = 13;
     pub fn config_flags(mut self, v: Byte) -> Self {
         self.config_flags = v;
         self
@@ -2596,6 +2638,10 @@ impl XudtMetaBuilder {
         self.max_supply = v;
         self
     }
+    pub fn admin_authority(mut self, v: AuthorityOpt) -> Self {
+        self.admin_authority = v;
+        self
+    }
 }
 impl molecule::prelude::Builder for XudtMetaBuilder {
     type Entity = XudtMeta;
@@ -2614,6 +2660,7 @@ impl molecule::prelude::Builder for XudtMetaBuilder {
             + self.access_authority.as_slice().len()
             + self.extensions.as_slice().len()
             + self.max_supply.as_slice().len()
+            + self.admin_authority.as_slice().len()
     }
     fn write<W: molecule::io::Write>(&self, writer: &mut W) -> molecule::io::Result<()> {
         let mut total_size = molecule::NUMBER_SIZE * (Self::FIELD_COUNT + 1);
@@ -2642,6 +2689,8 @@ impl molecule::prelude::Builder for XudtMetaBuilder {
         total_size += self.extensions.as_slice().len();
         offsets.push(total_size);
         total_size += self.max_supply.as_slice().len();
+        offsets.push(total_size);
+        total_size += self.admin_authority.as_slice().len();
         writer.write_all(&molecule::pack_number(total_size as molecule::Number))?;
         for offset in offsets.into_iter() {
             writer.write_all(&molecule::pack_number(offset as molecule::Number))?;
@@ -2658,6 +2707,7 @@ impl molecule::prelude::Builder for XudtMetaBuilder {
         writer.write_all(self.access_authority.as_slice())?;
         writer.write_all(self.extensions.as_slice())?;
         writer.write_all(self.max_supply.as_slice())?;
+        writer.write_all(self.admin_authority.as_slice())?;
         Ok(())
     }
     fn build(&self) -> Self::Entity {

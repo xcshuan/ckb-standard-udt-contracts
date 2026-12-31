@@ -1,5 +1,23 @@
 use super::*;
 
+impl XudtFixture {
+    fn live_access_meta_dep(&mut self, flags: u8) -> CellInput {
+        let role = Some(input_lock_authority(self.lock.script_hash));
+        let data = crate::test_helpers::with_xudt_admin(
+            xudt_meta_data_with_authorities(flags, 0, None, None, role.clone(), vec![]),
+            role,
+        );
+        let point = create_typed_cell(
+            &mut self.context,
+            &self.lock.script,
+            &self.meta.script,
+            100_000_000_000,
+            data,
+        );
+        CellInput::new_builder().previous_output(point).build()
+    }
+}
+
 #[test]
 fn xudt_blacklist_rejects_listed_input_lock() {
     let mut fixture = XudtFixture::new();
@@ -400,7 +418,7 @@ fn xudt_rejects_overlapping_access_list_cell_dep_proofs() {
 #[test]
 fn xudt_transfer_allows_same_meta_access_list_update_with_cell_dep_proof() {
     let mut fixture = XudtFixture::new();
-    let meta_dep = fixture.live_meta_dep(CONFIG_ACCESS_ENABLED, 0, true);
+    let meta_dep = fixture.live_access_meta_dep(CONFIG_ACCESS_ENABLED);
     let udt_input = fixture.live_udt_input(100);
     let access_input = fixture.live_access_list_input(full_domain_shard(Vec::new()));
     let proof = fixture.live_access_list_input(full_domain_shard(Vec::new()));
@@ -431,7 +449,7 @@ fn xudt_transfer_allows_same_meta_access_list_update_with_cell_dep_proof() {
 #[test]
 fn xudt_pure_user_destruction_allows_same_meta_access_list_update() {
     let mut fixture = XudtFixture::new();
-    let meta_dep = fixture.live_meta_dep(CONFIG_ACCESS_ENABLED | CONFIG_ACCESS_WHITELIST, 0, true);
+    let meta_dep = fixture.live_access_meta_dep(CONFIG_ACCESS_ENABLED | CONFIG_ACCESS_WHITELIST);
     let udt_input = fixture.live_udt_input(100);
     let access_input =
         fixture.live_access_list_input(full_domain_shard(vec![fixture.lock.script_hash]));

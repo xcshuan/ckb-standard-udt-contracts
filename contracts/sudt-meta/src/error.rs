@@ -23,6 +23,7 @@ pub enum Error {
     InvalidMetaData,
     InvalidSupply,
     ImmutableSupplyMode,
+    AdminRemoval,
     AuthorityMissing,
     AuthorityFailed,
 }
@@ -50,6 +51,7 @@ impl Error {
             Self::InvalidMetaData => 30,
             Self::InvalidSupply => 31,
             Self::ImmutableSupplyMode => 32,
+            Self::AdminRemoval => 53,
             Self::AuthorityMissing => 50,
             Self::AuthorityFailed => 51,
         }

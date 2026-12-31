@@ -17,6 +17,7 @@ pub(super) fn sudt_meta_data(
             config_flags,
             current_supply,
             max_supply: None,
+            admin_authority: None,
             decimals: 0,
             name,
             symbol: Vec::new(),
@@ -408,7 +409,7 @@ pub(super) fn update_meta_tx_with_plugin_authority(
         CONFIG_SUPPLY_TRACKED,
         0,
         None,
-        Some(authority),
+        Some(authority.clone()),
         Vec::new(),
         Vec::new(),
     );
@@ -416,7 +417,7 @@ pub(super) fn update_meta_tx_with_plugin_authority(
         CONFIG_SUPPLY_TRACKED,
         0,
         None,
-        None,
+        Some(authority),
         b"new name".to_vec(),
         Vec::new(),
     );

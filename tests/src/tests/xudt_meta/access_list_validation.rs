@@ -7,15 +7,8 @@ fn xudt_meta_disabled_to_blacklist_rejects_overlapping_access_list_outputs() {
         let access_list = access_list_script(context, meta.script_hash);
         let overlapping_access_list = access_list_script(context, meta.script_hash);
         (
-            xudt_meta_data(0, 0, None, None, Some(authority.clone()), Vec::new()),
-            xudt_meta_data(
-                CONFIG_ACCESS_ENABLED,
-                0,
-                None,
-                None,
-                Some(authority),
-                Vec::new(),
-            ),
+            governed_meta(0, authority.clone()),
+            governed_meta(CONFIG_ACCESS_ENABLED, authority),
             vec![
                 ExtraCell::Output {
                     lock: lock.script.clone(),
@@ -44,15 +37,8 @@ fn xudt_meta_disabled_to_whitelist_rejects_access_list_start_after_end() {
         let mut start = [0u8; 32];
         start[31] = 0x10;
         (
-            xudt_meta_data(0, 0, None, None, Some(authority.clone()), Vec::new()),
-            xudt_meta_data(
-                CONFIG_ACCESS_ENABLED | CONFIG_ACCESS_WHITELIST,
-                0,
-                None,
-                None,
-                Some(authority),
-                Vec::new(),
-            ),
+            governed_meta(0, authority.clone()),
+            governed_meta(CONFIG_ACCESS_ENABLED | CONFIG_ACCESS_WHITELIST, authority),
             vec![ExtraCell::Output {
                 lock: lock.script.clone(),
                 type_script: access_list.script.clone(),
@@ -71,15 +57,8 @@ fn xudt_meta_disabled_to_whitelist_rejects_access_list_extra_table_field() {
         let authority = input_lock_authority(lock.script_hash);
         let access_list = access_list_script(context, meta.script_hash);
         (
-            xudt_meta_data(0, 0, None, None, Some(authority.clone()), Vec::new()),
-            xudt_meta_data(
-                CONFIG_ACCESS_ENABLED | CONFIG_ACCESS_WHITELIST,
-                0,
-                None,
-                None,
-                Some(authority),
-                Vec::new(),
-            ),
+            governed_meta(0, authority.clone()),
+            governed_meta(CONFIG_ACCESS_ENABLED | CONFIG_ACCESS_WHITELIST, authority),
             vec![ExtraCell::Output {
                 lock: lock.script.clone(),
                 type_script: access_list.script.clone(),
@@ -99,15 +78,8 @@ fn xudt_meta_disabled_to_whitelist_rejects_duplicate_access_list_entries() {
         let access_list = access_list_script(context, meta.script_hash);
         let entry = [1u8; 32];
         (
-            xudt_meta_data(0, 0, None, None, Some(authority.clone()), Vec::new()),
-            xudt_meta_data(
-                CONFIG_ACCESS_ENABLED | CONFIG_ACCESS_WHITELIST,
-                0,
-                None,
-                None,
-                Some(authority),
-                Vec::new(),
-            ),
+            governed_meta(0, authority.clone()),
+            governed_meta(CONFIG_ACCESS_ENABLED | CONFIG_ACCESS_WHITELIST, authority),
             vec![ExtraCell::Output {
                 lock: lock.script.clone(),
                 type_script: access_list.script.clone(),
@@ -125,22 +97,8 @@ fn xudt_meta_blacklist_to_whitelist_requires_legal_output_shard() {
     let missing_shard = update_meta_tx(|_, lock, _| {
         let authority = input_lock_authority(lock.script_hash);
         (
-            xudt_meta_data(
-                CONFIG_ACCESS_ENABLED,
-                0,
-                None,
-                None,
-                Some(authority.clone()),
-                Vec::new(),
-            ),
-            xudt_meta_data(
-                CONFIG_ACCESS_ENABLED | CONFIG_ACCESS_WHITELIST,
-                0,
-                None,
-                None,
-                Some(authority),
-                Vec::new(),
-            ),
+            governed_meta(CONFIG_ACCESS_ENABLED, authority.clone()),
+            governed_meta(CONFIG_ACCESS_ENABLED | CONFIG_ACCESS_WHITELIST, authority),
             Vec::new(),
         )
     });
@@ -151,22 +109,8 @@ fn xudt_meta_blacklist_to_whitelist_requires_legal_output_shard() {
         let input_access_list = access_list_script(context, meta.script_hash);
         let output_access_list = access_list_script(context, meta.script_hash);
         (
-            xudt_meta_data(
-                CONFIG_ACCESS_ENABLED,
-                0,
-                None,
-                None,
-                Some(authority.clone()),
-                Vec::new(),
-            ),
-            xudt_meta_data(
-                CONFIG_ACCESS_ENABLED | CONFIG_ACCESS_WHITELIST,
-                0,
-                None,
-                None,
-                Some(authority),
-                Vec::new(),
-            ),
+            governed_meta(CONFIG_ACCESS_ENABLED, authority.clone()),
+            governed_meta(CONFIG_ACCESS_ENABLED | CONFIG_ACCESS_WHITELIST, authority),
             vec![
                 ExtraCell::Input {
                     previous_output: create_typed_cell(
@@ -197,22 +141,8 @@ fn xudt_meta_blacklist_to_whitelist_rejects_malformed_access_list_output() {
         let input_access_list = access_list_script(context, meta.script_hash);
         let output_access_list = access_list_script(context, meta.script_hash);
         (
-            xudt_meta_data(
-                CONFIG_ACCESS_ENABLED,
-                0,
-                None,
-                None,
-                Some(authority.clone()),
-                Vec::new(),
-            ),
-            xudt_meta_data(
-                CONFIG_ACCESS_ENABLED | CONFIG_ACCESS_WHITELIST,
-                0,
-                None,
-                None,
-                Some(authority),
-                Vec::new(),
-            ),
+            governed_meta(CONFIG_ACCESS_ENABLED, authority.clone()),
+            governed_meta(CONFIG_ACCESS_ENABLED | CONFIG_ACCESS_WHITELIST, authority),
             vec![
                 ExtraCell::Input {
                     previous_output: create_typed_cell(
@@ -242,15 +172,8 @@ fn xudt_meta_blacklist_to_disabled_requires_full_domain_access_list_inputs() {
     let missing_input = update_meta_tx(|_, lock, _| {
         let authority = input_lock_authority(lock.script_hash);
         (
-            xudt_meta_data(
-                CONFIG_ACCESS_ENABLED,
-                0,
-                None,
-                None,
-                Some(authority.clone()),
-                Vec::new(),
-            ),
-            xudt_meta_data(0, 0, None, None, Some(authority), Vec::new()),
+            governed_meta(CONFIG_ACCESS_ENABLED, authority.clone()),
+            governed_meta(0, authority),
             Vec::new(),
         )
     });
@@ -260,15 +183,8 @@ fn xudt_meta_blacklist_to_disabled_requires_full_domain_access_list_inputs() {
         let authority = input_lock_authority(lock.script_hash);
         let access_list = access_list_script(context, meta.script_hash);
         (
-            xudt_meta_data(
-                CONFIG_ACCESS_ENABLED,
-                0,
-                None,
-                None,
-                Some(authority.clone()),
-                Vec::new(),
-            ),
-            xudt_meta_data(0, 0, None, None, Some(authority), Vec::new()),
+            governed_meta(CONFIG_ACCESS_ENABLED, authority.clone()),
+            governed_meta(0, authority),
             vec![ExtraCell::Input {
                 previous_output: create_typed_cell(
                     context,
@@ -291,15 +207,8 @@ fn xudt_meta_blacklist_to_disabled_requires_full_domain_access_list_inputs() {
         let authority = input_lock_authority(lock.script_hash);
         let access_list = access_list_script(context, meta.script_hash);
         (
-            xudt_meta_data(
-                CONFIG_ACCESS_ENABLED,
-                0,
-                None,
-                None,
-                Some(authority.clone()),
-                Vec::new(),
-            ),
-            xudt_meta_data(0, 0, None, None, Some(authority), Vec::new()),
+            governed_meta(CONFIG_ACCESS_ENABLED, authority.clone()),
+            governed_meta(0, authority),
             vec![ExtraCell::Input {
                 previous_output: create_typed_cell(
                     context,

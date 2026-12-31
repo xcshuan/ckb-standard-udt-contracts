@@ -96,22 +96,11 @@ fn xudt_meta_active_transition_rejects_partial_access_list_domain() {
         let input_access_list = access_list_script(context, meta.script_hash);
         let output_access_list = access_list_script(context, meta.script_hash);
         (
-            xudt_meta_data(
+            governed_meta(
                 CONFIG_ACCESS_ENABLED | CONFIG_ACCESS_WHITELIST,
-                0,
-                None,
-                None,
-                Some(authority.clone()),
-                Vec::new(),
+                authority.clone(),
             ),
-            xudt_meta_data(
-                CONFIG_ACCESS_ENABLED,
-                0,
-                None,
-                None,
-                Some(authority),
-                Vec::new(),
-            ),
+            governed_meta(CONFIG_ACCESS_ENABLED, authority),
             vec![
                 ExtraCell::Input {
                     previous_output: create_typed_cell(
@@ -145,15 +134,8 @@ fn xudt_meta_disabled_to_blacklist_requires_full_domain_shards() {
     let missing_shard = update_meta_tx(|_, lock, _| {
         let authority = input_lock_authority(lock.script_hash);
         (
-            xudt_meta_data(0, 0, None, None, Some(authority.clone()), Vec::new()),
-            xudt_meta_data(
-                CONFIG_ACCESS_ENABLED,
-                0,
-                None,
-                None,
-                Some(authority),
-                Vec::new(),
-            ),
+            governed_meta(0, authority.clone()),
+            governed_meta(CONFIG_ACCESS_ENABLED, authority),
             Vec::new(),
         )
     });
@@ -163,15 +145,8 @@ fn xudt_meta_disabled_to_blacklist_requires_full_domain_shards() {
         let authority = input_lock_authority(lock.script_hash);
         let access_list = access_list_script(context, meta.script_hash);
         (
-            xudt_meta_data(0, 0, None, None, Some(authority.clone()), Vec::new()),
-            xudt_meta_data(
-                CONFIG_ACCESS_ENABLED,
-                0,
-                None,
-                None,
-                Some(authority),
-                Vec::new(),
-            ),
+            governed_meta(0, authority.clone()),
+            governed_meta(CONFIG_ACCESS_ENABLED, authority),
             vec![ExtraCell::Output {
                 lock: lock.script.clone(),
                 type_script: access_list.script.clone(),
@@ -188,15 +163,8 @@ fn xudt_meta_disabled_to_whitelist_requires_one_shard() {
     let missing_shard = update_meta_tx(|_, lock, _| {
         let authority = input_lock_authority(lock.script_hash);
         (
-            xudt_meta_data(0, 0, None, None, Some(authority.clone()), Vec::new()),
-            xudt_meta_data(
-                CONFIG_ACCESS_ENABLED | CONFIG_ACCESS_WHITELIST,
-                0,
-                None,
-                None,
-                Some(authority),
-                Vec::new(),
-            ),
+            governed_meta(0, authority.clone()),
+            governed_meta(CONFIG_ACCESS_ENABLED | CONFIG_ACCESS_WHITELIST, authority),
             Vec::new(),
         )
     });
@@ -206,15 +174,8 @@ fn xudt_meta_disabled_to_whitelist_requires_one_shard() {
         let authority = input_lock_authority(lock.script_hash);
         let access_list = access_list_script(context, meta.script_hash);
         (
-            xudt_meta_data(0, 0, None, None, Some(authority.clone()), Vec::new()),
-            xudt_meta_data(
-                CONFIG_ACCESS_ENABLED | CONFIG_ACCESS_WHITELIST,
-                0,
-                None,
-                None,
-                Some(authority),
-                Vec::new(),
-            ),
+            governed_meta(0, authority.clone()),
+            governed_meta(CONFIG_ACCESS_ENABLED | CONFIG_ACCESS_WHITELIST, authority),
             vec![ExtraCell::Output {
                 lock: lock.script.clone(),
                 type_script: access_list.script.clone(),
@@ -248,22 +209,8 @@ fn xudt_meta_access_mode_switch_rejects_same_token_xudt_cells() {
             udt_amount_bytes(1),
         );
         (
-            xudt_meta_data(
-                CONFIG_ACCESS_ENABLED,
-                0,
-                None,
-                None,
-                Some(authority.clone()),
-                Vec::new(),
-            ),
-            xudt_meta_data(
-                CONFIG_ACCESS_ENABLED | CONFIG_ACCESS_WHITELIST,
-                0,
-                None,
-                None,
-                Some(authority),
-                Vec::new(),
-            ),
+            governed_meta(CONFIG_ACCESS_ENABLED, authority.clone()),
+            governed_meta(CONFIG_ACCESS_ENABLED | CONFIG_ACCESS_WHITELIST, authority),
             vec![
                 ExtraCell::Output {
                     lock: lock.script.clone(),
@@ -292,7 +239,7 @@ fn xudt_meta_access_mode_switch_rejects_same_token_xudt_cells() {
 }
 
 #[test]
-fn xudt_meta_access_authority_controls_pause_and_access_mode() {
+fn xudt_meta_admin_controls_pause_and_access_mode() {
     let without_authority = update_meta_tx(|_, _, _| {
         (
             xudt_meta_data(0, 0, None, None, None, Vec::new()),
@@ -310,14 +257,10 @@ fn xudt_meta_access_authority_controls_pause_and_access_mode() {
         let authority = input_lock_authority(lock.script_hash);
         let access_list = access_list_script(context, meta.script_hash);
         (
-            xudt_meta_data(0, 0, None, None, Some(authority.clone()), Vec::new()),
-            xudt_meta_data(
+            governed_meta(0, authority.clone()),
+            governed_meta(
                 CONFIG_ACCESS_ENABLED | CONFIG_ACCESS_WHITELIST | CONFIG_PAUSED,
-                0,
-                None,
-                None,
-                Some(authority),
-                Vec::new(),
+                authority,
             ),
             vec![ExtraCell::Output {
                 lock: lock.script.clone(),
@@ -331,7 +274,7 @@ fn xudt_meta_access_authority_controls_pause_and_access_mode() {
 }
 
 #[test]
-fn xudt_meta_mint_authority_can_update_access_state() {
+fn xudt_meta_mint_authority_cannot_update_access_state() {
     let case = update_meta_tx(|context, lock, meta| {
         let authority = input_lock_authority(lock.script_hash);
         let access_list = access_list_script(context, meta.script_hash);
@@ -354,7 +297,7 @@ fn xudt_meta_mint_authority_can_update_access_state() {
         )
     });
 
-    expect_tx_pass(&case.context, &case.tx);
+    expect_tx_fail_with_code(&case.context, &case.tx, "error code 50");
 }
 
 #[test]
@@ -381,7 +324,7 @@ fn xudt_meta_destroy_rejects_same_token_xudt_outputs() {
 }
 
 #[test]
-fn xudt_meta_destroy_rejects_metadata_authority_without_mint_authority() {
+fn xudt_meta_destroy_rejects_metadata_authority_without_admin_authority() {
     let case = destroy_meta_tx_with_authorities(CONFIG_SUPPLY_TRACKED, 0, false, |lock_hash| {
         (None, Some(input_lock_authority(lock_hash)), None)
     });
@@ -390,7 +333,7 @@ fn xudt_meta_destroy_rejects_metadata_authority_without_mint_authority() {
 }
 
 #[test]
-fn xudt_meta_destroy_rejects_access_authority_without_mint_authority() {
+fn xudt_meta_destroy_rejects_access_authority_without_admin_authority() {
     let case = destroy_meta_tx_with_authorities(CONFIG_SUPPLY_TRACKED, 0, false, |lock_hash| {
         (None, None, Some(input_lock_authority(lock_hash)))
     });
