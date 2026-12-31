@@ -384,18 +384,20 @@ the output cannot authorize that transaction. One descriptor can hold multiple r
 
 - `admin_authority` assigns and revokes business roles, rotates the admin,
   approves unchanged metadata spends and reclaims eligible zero-supply metadata.
-  On xUDT it also controls extensions and reclaims shards with the metadata.
+  On xUDT it also pauses and resumes the asset, controls extensions, and
+  reclaims shards with the metadata.
 - `mint_authority` authorizes subsequent mint and tracked protocol burn.
 - `metadata_authority` edits name, symbol, URI and extra data.
 - `access_authority` enables, disables and switches lists, maintains entries,
-  splits and merges shards, pauses and resumes xUDT. Admin cannot substitute.
+  and splits and merges shards. Only the admin can toggle the global pause.
 
 A handover needs the outgoing admin alone. A configured admin cannot be
 cleared (53). Omitting admin at creation fixes the roles and prevents
 metadata reclamation. In that case xUDT requires no access authority, no
-active list and no pause at creation. Starting paused or with an active list
-requires the output access authority. After creation a change of Access and
-a change of mode or pause state together need both input roles. See [role rules](docs/authority-design.md).
+active list and no pause at creation. Starting paused requires the output
+admin. Starting with an active list requires the output access authority.
+Changing both pause and list mode requires both roles. An admin can pause
+or resume with no access role. See [role rules](docs/authority-design.md).
 
 Contracts use the shared `AuthorityVerifier` from `lib/script-utils` to perform
 authority checks. A validation path reuses one verifier so repeated authority

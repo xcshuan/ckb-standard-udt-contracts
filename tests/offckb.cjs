@@ -324,22 +324,14 @@ async function run() {
       const cells = await send(label, update, fail, signer)
       if (!fail) state = cells[0]
     }
-    await configure('admin cannot pause', alice, { flags: 9 }, 51)
-    await configure('access pause', bob, { flags: 9 })
+    await configure('access cannot pause', bob, { flags: 9 }, 51)
+    await configure('admin pause', alice, { flags: 9 })
     await transfer('paused transfer', [], 45)
-    await configure('admin cannot resume', alice, { flags: 1 }, 51)
-    await configure(
-      'admin cannot appoint and resume',
-      alice,
-      { flags: 1, access: { kind: 0, hash: owner.hash() } },
-      51,
-    )
+    await configure('access cannot resume', bob, { flags: 1 }, 51)
     await configure('revoke access while paused', alice, { access: undefined })
-    await configure('revoked access cannot resume', bob, { flags: 1 }, 50)
+    await configure('admin resume without access', alice, { flags: 1 })
+    assert.equal(codec.decode(state.outputData).access, undefined)
     await configure('restore access', alice, { access: { kind: 0, hash: recipient.hash() } })
-    await configure('access resume', bob, { flags: 1 })
-    // Check the resumed state without changing the balances for later burns.
-    assert.equal(codec.decode(state.outputData).flags, 1)
     const entries = [owner.hash(), recipient.hash()].sort()
     function output(tx, start, end) {
       const range = { start: key(start), end: key(end) }
@@ -413,6 +405,10 @@ async function run() {
       const cells = await send(label, tx, fail)
       if (cells) holding = cells[1]
     }
+    // Toggling pause must leave the existing whitelist and its proofs intact.
+    await configure('admin pause with whitelist', alice, { flags: 15 })
+    await transfer('paused despite valid proofs', proofs, 45)
+    await configure('admin resume with whitelist', alice, { flags: 7 })
     await transfer('missing proof', proofs.slice(0, 1), 61)
     await transfer('reversed proofs', [...proofs].reverse(), 60)
     await transfer('cross-shard transfer', proofs)

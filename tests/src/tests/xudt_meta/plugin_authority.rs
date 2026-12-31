@@ -15,10 +15,7 @@ fn xudt_meta_access_update_with_plugin_authority(plugin_name: &str, spawn: bool)
         let access_list = access_list_script(context, meta.script_hash);
         (
             access_meta(0, authority.clone()),
-            access_meta(
-                CONFIG_ACCESS_ENABLED | CONFIG_ACCESS_WHITELIST | CONFIG_PAUSED,
-                authority,
-            ),
+            access_meta(CONFIG_ACCESS_ENABLED | CONFIG_ACCESS_WHITELIST, authority),
             vec![
                 ExtraCell::Output {
                     lock: lock.script.clone(),

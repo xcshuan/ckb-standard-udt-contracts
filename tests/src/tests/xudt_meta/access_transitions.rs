@@ -239,7 +239,7 @@ fn xudt_meta_access_mode_switch_rejects_same_token_xudt_cells() {
 }
 
 #[test]
-fn xudt_meta_access_controls_pause_and_access_mode() {
+fn xudt_meta_pause_requires_admin() {
     let without_authority = update_meta_tx(|_, _, _| {
         (
             xudt_meta_data(0, 0, None, None, None, Vec::new()),
@@ -253,24 +253,52 @@ fn xudt_meta_access_controls_pause_and_access_mode() {
         "error code 50",
     );
 
-    let with_authority = update_meta_tx(|context, lock, meta| {
-        let authority = input_lock_authority(lock.script_hash);
-        let access_list = access_list_script(context, meta.script_hash);
+    let admin_only = update_meta_tx(|_, lock, _| {
+        let admin = input_lock_authority(lock.script_hash);
         (
-            access_meta(0, authority.clone()),
-            access_meta(
-                CONFIG_ACCESS_ENABLED | CONFIG_ACCESS_WHITELIST | CONFIG_PAUSED,
-                authority,
-            ),
-            vec![ExtraCell::Output {
-                lock: lock.script.clone(),
-                type_script: access_list.script.clone(),
-                data: full_domain_shard(),
-                cell_dep: access_list,
-            }],
+            governed_meta(0, admin.clone()),
+            governed_meta(CONFIG_PAUSED, admin),
+            vec![],
         )
     });
-    expect_tx_pass(&with_authority.context, &with_authority.tx);
+    expect_tx_pass(&admin_only.context, &admin_only.tx);
+}
+
+#[test]
+fn xudt_meta_combined_pause_and_list_activation_needs_both_roles() {
+    for (admin, access) in [(true, false), (false, true), (true, true)] {
+        let case = update_meta_tx(|context, lock, meta| {
+            let list = access_list_script(context, meta.script_hash);
+            let role = |signed| {
+                Some(input_lock_authority(if signed {
+                    lock.script_hash
+                } else {
+                    [77; 32]
+                }))
+            };
+            let data = |flags| {
+                crate::test_helpers::with_xudt_admin(
+                    xudt_meta_data(flags, 0, None, None, role(access), vec![]),
+                    role(admin),
+                )
+            };
+            (
+                data(0),
+                data(CONFIG_ACCESS_ENABLED | CONFIG_ACCESS_WHITELIST | CONFIG_PAUSED),
+                vec![ExtraCell::Output {
+                    lock: lock.script.clone(),
+                    type_script: list.script.clone(),
+                    data: full_domain_shard(),
+                    cell_dep: list,
+                }],
+            )
+        });
+        if admin && access {
+            expect_tx_pass(&case.context, &case.tx);
+        } else {
+            expect_tx_fail_with_code(&case.context, &case.tx, "error code 51");
+        }
+    }
 }
 
 #[test]

@@ -11,7 +11,7 @@ use standard_udt_script_utils::{
     authority::AuthorityVerifier, error::ScriptError, supply::apply_supply_delta,
     token::transaction_token_delta,
 };
-use standard_udt_types::metadata::XudtMeta;
+use standard_udt_types::metadata::{XudtMeta, paused};
 
 pub fn validate_update(
     input: &XudtMeta,
@@ -49,17 +49,10 @@ pub fn validate_update(
         || input.mint_authority != output.mint_authority
         || input.metadata_authority != output.metadata_authority
         || input.access_authority != output.access_authority;
-    if roles_changed || input.extensions != output.extensions || input == output {
+    let pause_changed = paused(input.config_flags) != paused(output.config_flags);
+    if roles_changed || pause_changed || input.extensions != output.extensions || input == output {
         verifier
             .require(input.admin_authority.as_ref())
-            .map_err(Error::from_authority)?;
-    }
-
-    // Tracking is immutable. Every other allowed flag controls access.
-    // Check independently of role changes, including a simultaneous handover.
-    if input.config_flags != output.config_flags {
-        verifier
-            .require(input.access_authority.as_ref())
             .map_err(Error::from_authority)?;
     }
 
@@ -79,7 +72,7 @@ pub fn validate_update(
             .map_err(Error::from_authority)?;
     }
 
-    validate_access_mode_transition(input.config_flags, output.config_flags, meta_type_hash)?;
+    validate_access_mode_transition(input, output, meta_type_hash, &mut verifier)?;
 
     Ok(())
 }
@@ -136,18 +129,24 @@ fn map_supply_error(error: ScriptError) -> Error {
 }
 
 fn validate_access_mode_transition(
-    input_flags: u8,
-    output_flags: u8,
+    input: &XudtMeta,
+    output: &XudtMeta,
     meta_type_hash: &[u8; 32],
+    verifier: &mut AuthorityVerifier,
 ) -> Result<(), Error> {
-    let input_enabled = access_enabled(input_flags);
-    let output_enabled = access_enabled(output_flags);
-    let input_whitelist = whitelist_mode(input_flags);
-    let output_whitelist = whitelist_mode(output_flags);
+    let input_enabled = access_enabled(input.config_flags);
+    let output_enabled = access_enabled(output.config_flags);
+    let input_whitelist = whitelist_mode(input.config_flags);
+    let output_whitelist = whitelist_mode(output.config_flags);
 
     if input_enabled == output_enabled && input_whitelist == output_whitelist {
         return Ok(());
     }
+
+    // A combined pause and list change must also satisfy the input Access role.
+    verifier
+        .require(input.access_authority.as_ref())
+        .map_err(Error::from_authority)?;
 
     if has_bound_xudt_cells(meta_type_hash)? {
         return Err(Error::AccessModeTokenCells);

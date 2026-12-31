@@ -26,18 +26,21 @@ pub fn validate_create(output_meta: &XudtMeta, meta_type_hash: &[u8; 32]) -> Res
         return Err(Error::AuthorityMissing);
     }
 
-    // At creation only the output roles exist. Starting paused or with an
-    // active list is itself an access operation.
-    if paused(output_meta.config_flags) || access_enabled(output_meta.config_flags) {
-        AuthorityVerifier::new()
-            .require(output_meta.access_authority.as_ref())
+    // No input Meta exists at creation. Check each requested operation
+    // against its output role, reusing a proof if one account holds both.
+    let mut verifier = AuthorityVerifier::new();
+    if paused(output_meta.config_flags) {
+        verifier
+            .require(output_meta.admin_authority.as_ref())
             .map_err(Error::from_authority)?;
     }
-
-    if access_enabled(output_meta.config_flags)
-        && !has_full_domain_access_list_outputs(meta_type_hash)?
-    {
-        return Err(Error::AccessListRequired);
+    if access_enabled(output_meta.config_flags) {
+        verifier
+            .require(output_meta.access_authority.as_ref())
+            .map_err(Error::from_authority)?;
+        if !has_full_domain_access_list_outputs(meta_type_hash)? {
+            return Err(Error::AccessListRequired);
+        }
     }
 
     Ok(())
