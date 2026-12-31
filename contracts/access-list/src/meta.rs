@@ -1,13 +1,8 @@
-mod cells;
-mod parser;
-
-use ckb_std::high_level::load_script;
+use ckb_std::{ckb_constants::Source, high_level::load_script};
+use standard_udt_script_utils::meta::load_unique_meta;
+use standard_udt_types::metadata::{Authority, XudtMeta};
 
 use crate::error::Error;
-
-use cells::find_meta_in_source;
-use ckb_std::ckb_constants::Source;
-use standard_udt_types::metadata::Authority;
 
 pub struct MetaContext {
     pub input_config_flags: Option<u8>,
@@ -21,10 +16,9 @@ pub fn load_meta_type_hash_arg() -> Result<[u8; 32], Error> {
     if args.len() != 32 {
         return Err(Error::InvalidArgs);
     }
-
-    let mut meta_type_hash = [0u8; 32];
-    meta_type_hash.copy_from_slice(&args);
-    Ok(meta_type_hash)
+    let mut hash = [0; 32];
+    hash.copy_from_slice(&args);
+    Ok(hash)
 }
 
 pub fn load_meta_context(meta_type_hash: &[u8; 32]) -> Result<MetaContext, Error> {
@@ -55,4 +49,15 @@ pub fn load_meta_context(meta_type_hash: &[u8; 32]) -> Result<MetaContext, Error
         output_config_flags: after,
         required_authority: authority,
     })
+}
+
+fn find_meta_in_source(
+    meta_type_hash: &[u8; 32],
+    source: Source,
+) -> Result<Option<XudtMeta>, Error> {
+    let Some(data) = load_unique_meta(meta_type_hash, source, Error::MetaNotUnique, Error::from)?
+    else {
+        return Ok(None);
+    };
+    Ok(Some(XudtMeta::from_slice(&data)?))
 }

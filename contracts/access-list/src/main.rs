@@ -9,6 +9,7 @@ extern crate alloc;
 mod entry;
 #[path = "error.rs"]
 mod error;
+#[path = "meta.rs"]
 mod meta;
 #[path = "mode.rs"]
 mod mode;
