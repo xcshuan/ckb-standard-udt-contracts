@@ -1,6 +1,6 @@
 # 合约变更与前端接入清单
 
-基线 `d6e6da01`，合约源码 `cf7231b`，发布校验与独立链测试 `44be3a4`。本说明只覆盖这批合约。前端仍使用旧基线。
+基线 `d6e6da01`，合约源码和独立链测试 `92e759e`。本说明只覆盖这批合约。前端仍使用旧基线。
 
 ## 一、部署版本和依赖
 
@@ -9,14 +9,14 @@
 | 程序 | CKB data hash | 测试输出 | 编译时绑定 |
 | --- | --- | --- | --- |
 | sudt | `0xcf09b73fdfd870fa827837fbabf52c27229db050b20d8aa6404e991c75cd1e59` | A[0] | 无 |
-| sudt-meta | `0x0574e753470a9a1bb9e406b701a3c9df75e77161a1cbc5021f3142c0ebff3103` | A[1] | sudt |
+| sudt-meta | `0xe71744ae44a4dce925155f19fdc4bf539f950501deae9f4f578f90f42da000e6` | A[1] | sudt |
 | always_success | `0x3b521cc4b552f109d092d8cc468a8048acb53c5952dbe769d2b2f9cf6e47f7f1` | A[2] | 已有状态锁，独立校验 |
 | xudt | `0x2468cb1a9315b354cf1bbd548e07ea7316a26eb786c7a24e6fe2a96ac4bf148e` | B[0] | access-list |
-| xudt-meta | `0x887d8073beb0d6a627427eafd9fa5c7a5f774d671d0ef25b4405cb2196e43306` | B[1] | xudt、access-list |
+| xudt-meta | `0x2e09bf052618391d8fb60227e4763decb014d25528a61210c7b38e821206192c` | B[1] | xudt、access-list |
 | access-list | `0x436a79bf41c77f9925c971640a34c8aa132a9d29216452a5c3cc13442e95d0b8` | B[2] | 无 |
 
-- A 为 `0x9cb582a9a8f29a31874be5ac82ac56aed942bea4b8e61246bf08f27110c633de`。
-- B 为 `0xdfb87352348f9d95899cc1467889fffca2e8dc6b5ca01d9c3b1a7be1e134e3a5`。
+- A 为 `0x489ed0684a1c81b7a20b6b155dbad7e44f024510ad7fe4a3df5d16e2768707cf`。
+- B 为 `0xa8984666c52368c49587d25283f68cd79317aee7ccee54967d1c511ab96abf3a`。
 - Meta 的 args 仍为 32 字节 Type ID，用第一笔输入及 Meta 输出索引计算。Token 与 AccessList 的 args 均为完整 Meta type script hash。状态输出锁用表中 always_success，测试中 args 为空。普通持有人用自己的锁。
 - 组装时按执行的脚本加入代码 CellDep、输入锁依赖、实际授权和扩展依赖。只读状态另加当前 Meta 或名单证明的 live CellDep。消费 Meta 或名单输入时需要相应 type 代码及状态锁代码。不可把测试插件或 debug 专用锁当作发布依赖。
 
@@ -28,7 +28,7 @@
 
 ## 二、供应上限
 
-[Schema](../lib/types/src/schemas/metadata.mol) 在两种表的最后追加 `max_supply: Uint128Opt`。sUDT 在 metadata_authority 后，xUDT 在 extensions 后。Rust 的 `Option<u128>` 表示最小单位。已有配置位和精度规则不变。
+[Schema](../lib/types/src/schemas/metadata.mol) 在两种表的最后追加 `max_supply: Uint128Opt`。sUDT 在 metadata_authority 后，xUDT 在 extensions 后。Rust 的 `Option<u128>` 表示最小单位。已有配置位和精度字节编码不变。两种 Meta 的 decimals 仅能在创建时设置。
 
 ```ts
 const m = ccc.mol
@@ -45,6 +45,7 @@ const extended = m.table({ ...fields, access: authority, extensions, maxSupply }
 | `0n` 禁止正发行 | `0x00000000000000000000000000000000` |
 | `100n` | `0x64000000000000000000000000000000` |
 
+- [ ] 创建时允许 `decimals` 取 0 至 255。后续所有操作从输入 Meta 原样复制精度，预览和签名前检查一致，编辑页面只读。上一批 `cbde9f7` 的 Meta 布局相同但允许更改精度，仅通过 Meta 的代码哈希区分。旧资产不会自动获得新约束。
 - [ ] 给 `protocol.ts` 的 Meta、创建表单、校验、预览和序列化增加可选上限。区分空白与 0，使用 `!== undefined` 判断。数量换算用十进制字符串与 BigInt，限制在 0 至 2^128−1。现有正数解析器不接受 0，需要单独处理。JSON 使用十进制字符串。更新资料、权限、名单或暂停状态时原样保留该字段，禁止编辑或移除。
 - [ ] 只有 tracked（flags bit 0）可设上限。untracked 的 current_supply 仍须为 0。创建时校验同笔绑定 token 输出总和，后续按输出总和减输入总和更新 Meta。保持原授权、差额和溢出检查。创建后的 tracked 增发、协议减供须消费当前 Meta，输出新 Meta 并通过 mint_authority。
 - [ ] 可增发量为 `max_supply - current_supply`。上限 100、已发 100 时增发 1 失败。协议减供 10 后可再发 10。持有人不消费 Meta 自行销毁 10 时仍记录 100，增发 1 仍失败。不要用存活余额推算额度。自行销毁可能使记录供应长期非零，进而影响要求零供应的 Meta 回收。
@@ -55,11 +56,14 @@ const extended = m.table({ ...fields, access: authority, extensions, maxSupply }
 | 读取 Meta 的五个脚本 | 34 | 设置上限但未开启 tracking |
 | 同上 | 35 | current_supply 超过 max_supply |
 | 两个 Meta | 36 | 新增、删除或修改创建时的上限 |
+| 两个 Meta | 37 | 创建后修改 decimals，即使已获授权也会拒绝 |
 | 两个 Meta | 30 / 31 / 32 | 数据无效 / 供应差额或算术错误 / 修改跟踪模式 |
 | 两个 Meta | 50 / 51 | 缺少授权 / 授权失败 |
 | access-list | 60 / 61 | 单片数据无效 / 分片集合或覆盖无效 |
 | xudt-meta | 60 / 61 | 缺少合法全域名单 / 模式切换混入同资产 token |
 | xudt | 60 / 61 | 证明数据或顺序错误、黑名单缺证明 / 访问被拒、白名单缺证明 |
+
+当前权限规则及后续设计见 [Authority 管理方案](authority-design.md)。提案中的管理员与永久停发标志尚未实施。
 
 ## 三、按需拆合和证明
 
@@ -90,17 +94,17 @@ const hash32 = (n: bigint) => "0x" + n.toString(16).padStart(64, "0")
 
 | 操作 | 交易字节 | cycles |
 | --- | ---: | ---: |
-| 仅拆左侧至 17 位，全域共 18 片 | 4,930 | 1,918,632 |
-| 两份 CellDep 跨片转账 | 1,074 | 1,754,361 |
-| 跨片协议减供 / 再增发 | 1,410 / 1,410 | 1,837,571 / 1,890,404 |
-| 启用 257 片 | 74,374 | 8,703,813 |
-| 黑转白 257 片 | 85,682 | 14,609,015 |
-| 关闭 257 片 | 12,180 | 7,702,204 |
-| 回收零供应 Meta 和 257 片 | 11,960 | 6,137,603 |
-| 4096 条无损拆分 | 132,160 | 3,031,114 |
-| 4096 条无损合并 | 131,950 | 3,053,439 |
+| 仅拆左侧至 17 位，全域共 18 片 | 4,930 | 1,943,697 |
+| 两份 CellDep 跨片转账 | 1,074 | 1,750,904 |
+| 跨片协议减供 / 再增发 | 1,410 / 1,410 | 1,864,542 / 1,867,907 |
+| 启用 257 片 | 74,374 | 8,724,454 |
+| 黑转白 257 片 | 85,682 | 14,590,288 |
+| 关闭 257 片 | 12,180 | 7,735,554 |
+| 回收零供应 Meta 和 257 片 | 11,960 | 6,156,146 |
+| 4096 条无损拆分 | 132,160 | 3,044,737 |
+| 4096 条无损合并 | 131,950 | 3,022,473 |
 
-[调试测试](../tests/src/tests/access_list/scale.rs) 使用 ckb-testtool 的 debug 锁和模拟输入，不含真实签名和节点交易池检查。17、64、257 片模式切换分别为 6,146 / 21,656 / 85,346 字节，7,044,708 / 21,572,883 / 81,261,072 cycles。16 个输入各 2560 条的关闭测试共读 40,960 条，交易仅 1,240 字节但耗费 292,811,802 debug cycles。不得用 debug 成本预测 release 费用。
+[调试测试](../tests/src/tests/access_list/scale.rs) 使用 ckb-testtool 的 debug 锁和模拟输入，不含真实签名和节点交易池检查。17、64、257 片模式切换分别为 6,146 / 21,656 / 85,346 字节，7,044,716 / 21,572,891 / 81,261,080 cycles。16 个输入各 2560 条的关闭测试共读 40,960 条，交易仅 1,240 字节但耗费 292,811,810 debug cycles。不得用 debug 成本预测 release 费用。
 
 **内存与交易大小**。每片原始数据为 `80 + 32 × 条目数` 字节，满片 131,152 字节。密集输入测试的条目总量 1,310,720 字节超过 access-list 配置的 1,258,306 字节动态堆。逐片加载和借用解析后不保留历史条目，累计区间大小固定。xudt-meta 只读匹配分片的前 80 字节，条目由 access-list 验证。xudt 保留与证明片数成比例的索引、两片缓存及 64 个锁一批的查证逻辑。以上是缓冲区分析与工作负载实测，未采集分配器峰值。
 
@@ -124,9 +128,9 @@ cargo fmt --all -- --check
 make clippy
 ```
 
-共享库分别通过 17、23 项，集成测试通过 215 项。全仓 Clippy 在未改动的 `tests/plugins/dl-allow/src/main.rs:27` 因 `clippy::not_unsafe_ptr_arg_deref` 失败。排除该测试插件执行 `make clippy CARGO_ARGS="--workspace --exclude dl-allow"` 通过，仍有生成绑定等警告。
+共享库分别通过 17、23 项，集成测试通过 221 项。全仓 Clippy 在未改动的 `tests/plugins/dl-allow/src/main.rs:27` 因 `clippy::not_unsafe_ptr_arg_deref` 失败。排除该测试插件执行 `make clippy CARGO_ARGS="--workspace --exclude dl-allow"` 通过，仍有生成绑定等警告。
 
-本次在固定镜像 `docker.io/cryptape/llvm-n-rust@sha256:bafaf76d4f342a69b8691c08e77a330b7740631f3d1d9c9bee4ead521b29ee55` 上执行 `./scripts/reproducible_build_docker --update`。审核五项变更后，另一干净目录用相同 Git 归档和生成的校验文件独立执行 `./scripts/reproducible_build_docker`，五项均 OK。复验已提交版本只运行后者。脚本仍需 Rust 和 Cargo 依赖源。
+本次在固定镜像 `docker.io/cryptape/llvm-n-rust@sha256:bafaf76d4f342a69b8691c08e77a330b7740631f3d1d9c9bee4ead521b29ee55` 上执行 `./scripts/reproducible_build_docker --update`。审核两份 Meta 的校验变更后，另一干净目录用相同 Git 归档和生成的校验文件独立执行 `./scripts/reproducible_build_docker`，五项均 OK。复验已提交版本只运行后者。脚本仍需 Rust 和 Cargo 依赖源。
 
 ### 独立链自动化
 
@@ -138,8 +142,8 @@ node tests/offckb.cjs
 
 测试用 OffCKB 内置 devnet 模板、创世配置和测试账户，直接启动缓存的 CKB，使用 `build/offckb-*` 新目录及本机 19141/19142/19143 端口。仅在新副本开启 IntegrationTest RPC 出块，校验创世块、发布文件及锁哈希，再部署并读取 live cell。结束后停止专用节点。无需启动或重置原 OffCKB 链。
 
-本次 29 笔交易确认，6 笔按预期拒绝（两种资产各两次 35，白名单缺证明 61、逆序 60）。测试中白名单拆合保留原条目，恢复后再次转账。以下交易哈希仅用于核对本次本地记录。
+本次 29 笔交易确认，8 笔按预期拒绝（两种资产各一次 37、两次 35，白名单缺证明 61、逆序 60）。测试中白名单拆合保留原条目，恢复后再次转账。以下交易哈希仅用于核对本次本地记录。
 
-- 跨片转账 `0xba58c0b9b6a3bafb79507030067069d6afcd93cff70237adfe2d3afd2f359962`
-- 257 片切换 `0xa492e4dc89f3cc273434a0191aac6ca1d9e9029880b662ebe0528f356de644c4`
-- 257 片回收 `0x1e54c6cdcf4a7cd2e45f8393f0d0dc78fc75aa503e73a9c99912009867f158c1`
+- 跨片转账 `0x4f1013f9a1a175ff7e33250f3d7c3d0de92ecd333840608b31268301d66e4fbd`
+- 257 片切换 `0xa606827535fb0103de2a161f61c2dceae2249f38aa82d7ec2370903a2c485019`
+- 257 片回收 `0xdaac02e88bad4988fe5029bd1add167ec0aba647f4bd621d3852671e4e399c8a`
