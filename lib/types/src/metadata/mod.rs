@@ -13,7 +13,7 @@ mod token;
 #[cfg(test)]
 mod tests;
 
-pub use access_list::{AccessListRange, AccessListShard};
+pub use access_list::{AccessListProof, AccessListRange, AccessListShard};
 pub use authority::{Authority, AuthorityType};
 pub use config::{
     access_enabled, is_supply_tracked, paused, validate_sudt_config, validate_xudt_config,

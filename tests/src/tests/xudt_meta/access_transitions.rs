@@ -223,6 +223,30 @@ fn xudt_meta_access_mode_switch_rejects_same_token_xudt_cells() {
 }
 
 #[test]
+fn tracked_mode_change_counts_zero_amount_inputs_even_when_supply_is_unchanged() {
+    let tracked = CONFIG_SUPPLY_TRACKED;
+    let UpdateCase { mut context, tx } =
+        access_mode_transition_tx(tracked, tracked | CONFIG_ACCESS_ENABLED, false, true);
+    expect_tx_pass(&context, &tx);
+    let output = tx.outputs().get(0).unwrap();
+    let meta = output.type_().to_opt().unwrap();
+    let token = xudt_script(&mut context, script_hash(&meta));
+    let cell = create_typed_cell(
+        &mut context,
+        &output.lock(),
+        &token.script,
+        100_000_000_000,
+        udt_amount_bytes(0),
+    );
+    let mixed = tx
+        .as_advanced_builder()
+        .input(CellInput::new(cell, 0))
+        .cell_dep(cell_dep_for_script(&token))
+        .build();
+    crate::fixtures::expect_input_type_failure(&context, &mixed, 0, &meta, 61);
+}
+
+#[test]
 fn xudt_meta_pause_requires_admin() {
     let without_authority = update_meta_tx(|_, _, _| {
         (
@@ -317,6 +341,19 @@ fn xudt_meta_destroy_accepts_tracked_zero_supply_when_access_disabled() {
     let case = destroy_meta_tx(CONFIG_SUPPLY_TRACKED, 0, false);
 
     expect_tx_pass(&case.context, &case.tx);
+}
+
+#[test]
+fn xudt_meta_reclamation_ignores_redundant_meta_dep() {
+    let case = destroy_meta_tx(CONFIG_SUPPLY_TRACKED | CONFIG_ACCESS_ENABLED, 0, true);
+    expect_tx_pass(&case.context, &case.tx);
+    let input = case.tx.inputs().get(0).unwrap().previous_output();
+    let tx = case
+        .tx
+        .as_advanced_builder()
+        .cell_dep(crate::fixtures::cell_dep(input))
+        .build();
+    expect_tx_pass(&case.context, &tx);
 }
 
 #[test]

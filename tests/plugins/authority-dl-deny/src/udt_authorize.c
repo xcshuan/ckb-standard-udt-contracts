@@ -18,5 +18,6 @@ __attribute__((visibility("default"))) int udt_authorize(
     return 2;
   }
 
-  return 1;
+  // Exercise nonzero C int results outside the signed byte range.
+  return 256;
 }

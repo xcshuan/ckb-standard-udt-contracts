@@ -241,6 +241,71 @@ fn xudt_whitelist_accepts_membership_proofs_across_multiple_shards() {
 }
 
 #[test]
+fn mint_with_existing_tokens_checks_input_and_output_holders() {
+    for tracked in [false, true] {
+        for white in [false, true] {
+            for denied in [false, true] {
+                let mut f = XudtFixture::new();
+                let flags = CONFIG_ACCESS_ENABLED
+                    | if tracked { CONFIG_SUPPLY_TRACKED } else { 0 }
+                    | if white { CONFIG_ACCESS_WHITELIST } else { 0 };
+                let mut entries = vec![];
+                if white {
+                    entries.push(f.other_lock.script_hash);
+                }
+                if white != denied {
+                    entries.push(f.lock.script_hash);
+                }
+                entries.sort();
+                let proof = f.live_access_list_input(full_domain_shard(entries));
+                let mut tx = TransactionBuilder::default()
+                    .input(f.live_udt_input(50))
+                    .cell_dep(cell_dep(proof.previous_output()));
+                if tracked {
+                    tx = tx
+                        .input(f.live_meta_input(flags, 50, true))
+                        .output(typed_output(
+                            &f.lock.script,
+                            &f.meta.script,
+                            100_000_000_000,
+                        ))
+                        .output_data(
+                            f.output_meta_data(
+                                flags,
+                                60,
+                                Some(input_lock_authority(f.lock.script_hash)),
+                            )
+                            .pack(),
+                        );
+                } else {
+                    tx = tx.cell_dep(cell_dep(f.live_meta_dep(flags, 0, true).previous_output()));
+                }
+                let tx = f.complete(
+                    tx.output(typed_output(
+                        &f.other_lock.script,
+                        &f.xudt.script,
+                        100_000_000_000,
+                    ))
+                    .output_data(udt_amount_bytes(60).pack())
+                    .build(),
+                );
+                if denied {
+                    crate::fixtures::expect_input_type_failure(
+                        &f.context,
+                        &tx,
+                        0,
+                        &f.xudt.script,
+                        61,
+                    );
+                } else {
+                    expect_tx_pass(&f.context, &tx);
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn xudt_blacklist_mint_rejects_blacklisted_output_lock() {
     let mut fixture = XudtFixture::new();
     let meta_dep = fixture.live_meta_dep(CONFIG_ACCESS_ENABLED, 0, true);

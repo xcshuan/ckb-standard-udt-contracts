@@ -24,7 +24,7 @@ use standard_udt_types::metadata::{Authority, AuthorityType};
 use crate::error::ScriptError;
 
 #[cfg(target_arch = "riscv64")]
-type AuthorityFn = unsafe extern "C" fn(*const u8, *const u8, usize) -> i8;
+type AuthorityFn = unsafe extern "C" fn(*const u8, *const u8, usize) -> core::ffi::c_int;
 
 pub fn check_authority(authority: &Authority) -> Result<bool, ScriptError> {
     validate_authority_shape(authority)?;
@@ -48,7 +48,7 @@ impl AuthorityVerifier {
         Self::with_checker(check_authority)
     }
 
-    pub fn with_checker(checker: fn(&Authority) -> Result<bool, ScriptError>) -> Self {
+    fn with_checker(checker: fn(&Authority) -> Result<bool, ScriptError>) -> Self {
         Self {
             checked: Vec::new(),
             checker,
@@ -79,44 +79,7 @@ impl AuthorityVerifier {
         Ok(())
     }
 
-    pub fn require_with_fallback(
-        &mut self,
-        authority: Option<&Authority>,
-        fallback: Option<&Authority>,
-    ) -> Result<(), ScriptError> {
-        if let Some(authority) = authority {
-            match self.check(authority) {
-                Ok(true) => return Ok(()),
-                Ok(false) | Err(ScriptError::AuthorityFailed) => {
-                    if fallback.is_none() {
-                        return Err(ScriptError::AuthorityFailed);
-                    }
-                }
-                Err(error) => return Err(error),
-            }
-        }
-        self.require(fallback)
-    }
-
-    pub fn require_any(&mut self, authorities: &[Option<&Authority>]) -> Result<(), ScriptError> {
-        let mut has_authority = false;
-        for authority in authorities.iter().filter_map(|authority| *authority) {
-            has_authority = true;
-            match self.check(authority) {
-                Ok(true) => return Ok(()),
-                Ok(false) | Err(ScriptError::AuthorityFailed) => {}
-                Err(error) => return Err(error),
-            }
-        }
-
-        if has_authority {
-            Err(ScriptError::AuthorityFailed)
-        } else {
-            Err(ScriptError::AuthorityMissing)
-        }
-    }
-
-    pub fn check(&mut self, authority: &Authority) -> Result<bool, ScriptError> {
+    fn check(&mut self, authority: &Authority) -> Result<bool, ScriptError> {
         if let Some((_, result)) = self
             .checked
             .iter()
@@ -137,17 +100,17 @@ fn validate_authority_shape(authority: &Authority) -> Result<(), ScriptError> {
         .map_err(|_| ScriptError::InvalidAuthority)
 }
 
-pub fn has_input_lock_hash(lock_hash: &[u8; 32]) -> Result<bool, ScriptError> {
+fn has_input_lock_hash(lock_hash: &[u8; 32]) -> Result<bool, ScriptError> {
     scan_lock_hash(*lock_hash, |index| {
         load_cell_lock_hash(index, Source::Input)
     })
 }
 
-pub fn has_input_type_hash(type_hash: &[u8; 32]) -> Result<bool, ScriptError> {
+fn has_input_type_hash(type_hash: &[u8; 32]) -> Result<bool, ScriptError> {
     has_type_hash(type_hash, Source::Input)
 }
 
-pub fn has_output_type_hash(type_hash: &[u8; 32]) -> Result<bool, ScriptError> {
+fn has_output_type_hash(type_hash: &[u8; 32]) -> Result<bool, ScriptError> {
     has_type_hash(type_hash, Source::Output)
 }
 
@@ -351,7 +314,7 @@ mod tests {
     }
 
     #[test]
-    fn unsupported_authority_locations_do_not_scan_cells() {
+    fn executable_authorities_require_a_script() {
         assert_eq!(
             check_authority(&attr(AuthorityType::DynamicLinking)),
             Err(ScriptError::InvalidAuthority)
@@ -449,15 +412,16 @@ mod tests {
     }
 
     #[test]
-    fn authority_verifier_falls_back_to_mint_authority() {
-        let access = valid_input_lock_authority([1u8; 32]);
-        let mint = valid_input_lock_authority([2u8; 32]);
-        let mut verifier =
-            AuthorityVerifier::with_checker(|authority| Ok(authority.script_hash == [2u8; 32]));
-
+    fn failed_admin_check_does_not_try_the_business_role() {
+        let admin = valid_input_lock_authority([1; 32]);
+        let current = Some(valid_input_lock_authority([2; 32]));
+        let mut verifier = AuthorityVerifier::with_checker(|role| {
+            assert_eq!(role.script_hash, [1; 32]);
+            Err(ScriptError::AuthorityFailed)
+        });
         assert_eq!(
-            verifier.require_with_fallback(Some(&access), Some(&mint)),
-            Ok(())
+            verifier.require_role_changes(Some(&admin), &[(&current, &None)]),
+            Err(ScriptError::AuthorityFailed)
         );
     }
 

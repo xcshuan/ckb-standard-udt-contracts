@@ -21,6 +21,7 @@ members = [
 ]
 
 [profile.release]
+lto = true
 overflow-checks = true
 strip = false
 codegen-units = 1

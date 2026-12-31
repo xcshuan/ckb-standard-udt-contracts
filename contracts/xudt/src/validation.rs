@@ -1,10 +1,6 @@
 use ckb_std::ckb_constants::Source;
 
-use crate::{
-    access::{self, CheckedLocks},
-    error::Error,
-    extensions, meta,
-};
+use crate::{access, error::Error, extensions, meta};
 use standard_udt_types::metadata::XudtMeta;
 
 #[derive(Clone, Copy)]
@@ -14,13 +10,21 @@ pub enum Operation {
     ProtocolBurn,
 }
 
+#[cfg(target_arch = "riscv64")]
 impl Operation {
-    #[cfg(target_arch = "riscv64")]
     pub const fn code(self) -> u8 {
         match self {
             Self::Transfer => 0,
             Self::Mint => 1,
             Self::ProtocolBurn => 2,
+        }
+    }
+
+    // The plugin ABI reserves 0. Every subsequent mint requires authorization.
+    pub const fn mint_authority_context(self) -> u8 {
+        match self {
+            Self::Mint => 1,
+            Self::Transfer | Self::ProtocolBurn => 2,
         }
     }
 }
@@ -51,8 +55,8 @@ pub(crate) fn validate_transfer(
     if meta::is_paused(current_meta) {
         return Err(Error::MetaStateMismatch);
     }
-    access::validate_if_enabled(meta_type_hash, current_meta, CheckedLocks::InputsAndOutputs)?;
-    extensions::run_extensions(Operation::Transfer, &current_meta.extensions, None)
+    access::validate_if_enabled(meta_type_hash, current_meta)?;
+    extensions::run_extensions(Operation::Transfer, &current_meta.extensions)
 }
 
 pub(crate) fn validate_mint(
@@ -70,8 +74,8 @@ pub(crate) fn validate_mint(
     } else {
         meta::require_authority(current_meta_data.mint_authority.as_ref())?;
     }
-    access::validate_if_enabled(meta_type_hash, current_meta_data, CheckedLocks::Outputs)?;
-    extensions::run_extensions(Operation::Mint, &current_meta_data.extensions, Some(true))
+    access::validate_if_enabled(meta_type_hash, current_meta_data)?;
+    extensions::run_extensions(Operation::Mint, &current_meta_data.extensions)
 }
 
 pub(crate) fn require_initial_mint_output_meta(meta_type_hash: &[u8; 32]) -> Result<(), Error> {
@@ -80,6 +84,6 @@ pub(crate) fn require_initial_mint_output_meta(meta_type_hash: &[u8; 32]) -> Res
 }
 
 fn validate_protocol_burn(meta_type_hash: &[u8; 32], input_meta: &XudtMeta) -> Result<(), Error> {
-    access::validate_if_enabled(meta_type_hash, input_meta, CheckedLocks::InputsAndOutputs)?;
-    extensions::run_extensions(Operation::ProtocolBurn, &input_meta.extensions, None)
+    access::validate_if_enabled(meta_type_hash, input_meta)?;
+    extensions::run_extensions(Operation::ProtocolBurn, &input_meta.extensions)
 }

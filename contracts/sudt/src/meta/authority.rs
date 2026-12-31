@@ -20,7 +20,6 @@ fn check_authority(authority: &Authority) -> Result<bool, Error> {
 fn map_script_error(error: ScriptError) -> Error {
     match error {
         ScriptError::AuthorityFailed => Error::AuthorityFailed,
-        ScriptError::UnsupportedAuthorityLocation => Error::UnsupportedAuthorityLocation,
         ScriptError::InvalidAuthority => Error::InvalidMetaData,
         ScriptError::SyscallUnknown => Error::SyscallUnknown,
         _ => Error::SyscallUnknown,

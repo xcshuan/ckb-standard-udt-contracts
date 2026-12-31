@@ -87,6 +87,42 @@ fn extension(extension_type: ExtensionType, tag: u8) -> Extension {
 }
 
 #[test]
+fn cached_proof_validates_before_searching_the_original_buffer() {
+    let entries = (0..MAX_ACCESSLIST_ENTRIES)
+        .map(|n| {
+            let mut hash = [0; 32];
+            hash[..4].copy_from_slice(&(n as u32).to_be_bytes());
+            hash
+        })
+        .collect();
+    let shard = AccessListShard {
+        range: AccessListRange::FULL,
+        entries,
+    };
+    let bytes = shard.to_bytes().unwrap();
+    let mut bad = bytes.clone();
+    let end = bad.len();
+    bad.copy_within(end - 64..end - 32, end - 32);
+    assert!(matches!(
+        AccessListProof::from_bytes(bad),
+        Err(Error::AccessListEntriesDuplicated)
+    ));
+    assert!(AccessListProof::from_bytes(bytes[1..].to_vec()).is_err());
+    let proof = AccessListProof::from_bytes(bytes).unwrap();
+    for i in [0, MAX_ACCESSLIST_ENTRIES / 2, MAX_ACCESSLIST_ENTRIES - 1] {
+        assert!(proof.contains(&shard.entries[i]));
+    }
+    assert!(!proof.contains(&[255; 32]));
+    let empty = AccessListShard {
+        range: AccessListRange::FULL,
+        entries: vec![],
+    };
+    assert!(!AccessListProof::from_bytes(empty.to_bytes().unwrap())
+        .unwrap()
+        .contains(&[0; 32]));
+}
+
+#[test]
 fn sudt_rejects_xudt_config_bits() {
     let meta = empty_sudt(CONFIG_ACCESS_ENABLED, 0);
 

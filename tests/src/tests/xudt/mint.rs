@@ -34,6 +34,9 @@ fn xudt_tracked_mint_updates_supply() {
     let tx = fixture.complete(tx);
 
     expect_tx_pass(&fixture.context, &tx);
+    let input = tx.inputs().get(0).unwrap().previous_output();
+    let redundant = tx.as_advanced_builder().cell_dep(cell_dep(input)).build();
+    expect_tx_pass(&fixture.context, &redundant);
 }
 
 #[test]
@@ -248,7 +251,7 @@ fn xudt_mint_with_dynamic_linking_authority_validates_hash_context() {
 }
 
 #[test]
-fn xudt_mint_with_dynamic_linking_authority_denies() {
+fn xudt_mint_rejects_nonzero_c_int_authority_result_outside_i8_range() {
     xudt_mint_with_plugin_authority("authority-dl-deny", false, Some(51));
 }
 

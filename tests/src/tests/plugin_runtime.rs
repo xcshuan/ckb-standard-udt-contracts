@@ -258,7 +258,7 @@ fn xudt_dynamic_linking_extension_loads_type_hash_cell_dep() {
 }
 
 #[test]
-fn xudt_extension_deny_plugin_rejects() {
+fn xudt_dynamic_extension_rejects_nonzero_c_int_outside_i8_range() {
     let mut fixture = PluginFixture::new();
     let plugin = dynamic_library_script(&mut fixture.context, "dl-shared-deny", Bytes::new());
     let extension = extension_attr(ExtensionType::DynamicLinking, &plugin);
@@ -644,42 +644,51 @@ fn xudt_spawn_transfer_extension_receives_mint_authority_none() {
     expect_tx_pass(&fixture.context, &tx);
 }
 
-#[test]
-fn xudt_mint_extension_receives_mint_authority_checked() {
+fn check_supply_plugin_context(kind: ExtensionType, mint: bool) {
     let mut fixture = PluginFixture::new();
-    let plugin = dynamic_library_script(
-        &mut fixture.context,
-        "dl-shared-allow",
-        Bytes::from_static(b"require_mint_checked"),
-    );
-    let extension = extension_attr(ExtensionType::DynamicLinking, &plugin);
-    let meta_input = fixture.live_meta_input(CONFIG_SUPPLY_TRACKED, 0, vec![extension.clone()]);
-
-    let tx = fixture
-        .mint_tx(meta_input, vec![extension])
+    let args = if mint {
+        Bytes::from_static(b"require_mint_checked")
+    } else {
+        Bytes::from_static(b"require_mint_none")
+    };
+    let plugin = match kind {
+        ExtensionType::DynamicLinking => {
+            dynamic_library_script(&mut fixture.context, "dl-shared-allow", args)
+        }
+        ExtensionType::Spawn => deploy_script_with_args(&mut fixture.context, "spawn-allow", args),
+        _ => unreachable!(),
+    };
+    let extensions = vec![extension_attr(kind, &plugin)];
+    let supply = if mint { 0 } else { 100 };
+    let meta_input = fixture.live_meta_input(CONFIG_SUPPLY_TRACKED, supply, extensions.clone());
+    let tx = if mint {
+        fixture.mint_tx(meta_input, extensions)
+    } else {
+        fixture.protocol_burn_tx(meta_input, extensions)
+    };
+    let tx = tx
         .as_advanced_builder()
         .cell_dep(cell_dep_for_script(&plugin))
         .build();
-
     expect_tx_pass(&fixture.context, &tx);
 }
 
 #[test]
+fn xudt_mint_extension_receives_mint_authority_checked() {
+    check_supply_plugin_context(ExtensionType::DynamicLinking, true);
+}
+
+#[test]
+fn xudt_spawn_mint_extension_receives_mint_authority_checked() {
+    check_supply_plugin_context(ExtensionType::Spawn, true);
+}
+
+#[test]
 fn xudt_protocol_burn_extension_receives_mint_authority_none() {
-    let mut fixture = PluginFixture::new();
-    let plugin = dynamic_library_script(
-        &mut fixture.context,
-        "dl-shared-allow",
-        Bytes::from_static(b"require_mint_none"),
-    );
-    let extension = extension_attr(ExtensionType::DynamicLinking, &plugin);
-    let meta_input = fixture.live_meta_input(CONFIG_SUPPLY_TRACKED, 100, vec![extension.clone()]);
+    check_supply_plugin_context(ExtensionType::DynamicLinking, false);
+}
 
-    let tx = fixture
-        .protocol_burn_tx(meta_input, vec![extension])
-        .as_advanced_builder()
-        .cell_dep(cell_dep_for_script(&plugin))
-        .build();
-
-    expect_tx_pass(&fixture.context, &tx);
+#[test]
+fn xudt_spawn_protocol_burn_extension_receives_mint_authority_none() {
+    check_supply_plugin_context(ExtensionType::Spawn, false);
 }

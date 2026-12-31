@@ -1,8 +1,7 @@
-use ckb_std::{ckb_constants::Source, error::SysError, high_level::load_cell_type};
+use ckb_std::{ckb_constants::Source, error::SysError, high_level::load_cell_type_hash};
 use standard_udt_script_utils::{
-    authority::AuthorityVerifier,
-    error::ScriptError,
-    token::{matches_bound_type_script, sum_token_amount},
+    authority::AuthorityVerifier, cells::bound_type_hash, error::ScriptError,
+    token::sum_token_amount,
 };
 
 use crate::{constants::XUDT_CODE_HASH, error::Error};
@@ -17,8 +16,6 @@ pub fn validate_create(output_meta: &XudtMeta, meta_type_hash: &[u8; 32]) -> Res
         if output_meta.current_supply != initial_supply {
             return Err(Error::InvalidSupply);
         }
-    } else if output_meta.current_supply != 0 {
-        return Err(Error::InvalidSupply);
     }
 
     // No input Meta exists at creation. Check each requested operation
@@ -50,15 +47,12 @@ pub fn has_bound_xudt_outputs(meta_type_hash: &[u8; 32]) -> Result<bool, Error> 
 }
 
 fn has_bound_xudt_in_sources(meta_type_hash: &[u8; 32], sources: &[Source]) -> Result<bool, Error> {
+    let expected = bound_type_hash(meta_type_hash, &XUDT_CODE_HASH);
     for source in sources {
         let mut index = 0;
         loop {
-            match load_cell_type(index, *source) {
-                Ok(Some(script))
-                    if matches_bound_type_script(&script, meta_type_hash, &XUDT_CODE_HASH) =>
-                {
-                    return Ok(true);
-                }
+            match load_cell_type_hash(index, *source) {
+                Ok(Some(hash)) if hash == expected => return Ok(true),
                 Ok(_) => index += 1,
                 Err(SysError::IndexOutOfBound) => break,
                 Err(error) => return Err(error.into()),

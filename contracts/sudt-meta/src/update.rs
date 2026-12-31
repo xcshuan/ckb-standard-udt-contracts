@@ -5,7 +5,7 @@ use crate::{
 };
 use standard_udt_script_utils::{
     authority::AuthorityVerifier, error::ScriptError, supply::apply_supply_delta,
-    token::transaction_token_delta,
+    token::transaction_token_changes,
 };
 use standard_udt_types::metadata::SudtMeta;
 
@@ -26,15 +26,11 @@ pub fn validate_update(
         return Err(Error::ImmutableDecimals);
     }
 
-    if !is_supply_tracked(output.config_flags) && output.current_supply != 0 {
-        return Err(Error::InvalidSupply);
-    }
-
     if is_supply_tracked(output.config_flags) {
-        let delta =
-            transaction_token_delta(meta_type_hash, &SUDT_CODE_HASH).map_err(map_token_error)?;
+        let changes =
+            transaction_token_changes(meta_type_hash, &SUDT_CODE_HASH).map_err(map_token_error)?;
         let expected_supply =
-            apply_supply_delta(input.current_supply, delta).map_err(map_token_error)?;
+            apply_supply_delta(input.current_supply, changes.delta).map_err(map_token_error)?;
         if output.current_supply != expected_supply {
             return Err(Error::InvalidSupply);
         }
@@ -92,9 +88,7 @@ pub fn validate_destroy(input: &SudtMeta, meta_type_hash: &[u8; 32]) -> Result<(
 fn map_script_error(error: ScriptError) -> Error {
     match error {
         ScriptError::AuthorityMissing => Error::AuthorityMissing,
-        ScriptError::AuthorityFailed | ScriptError::UnsupportedAuthorityLocation => {
-            Error::AuthorityFailed
-        }
+        ScriptError::AuthorityFailed => Error::AuthorityFailed,
         ScriptError::InvalidAuthority => Error::InvalidMetaData,
         ScriptError::SyscallUnknown => Error::SyscallUnknown,
         _ => Error::SyscallUnknown,

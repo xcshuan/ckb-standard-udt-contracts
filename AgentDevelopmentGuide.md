@@ -386,6 +386,11 @@ and does not restore tracked minting capacity. For xUDT, a positive remaining
 output sum still triggers transfer checks. A zero output sum can bypass those
 checks even when zero-amount token outputs exist.
 
+A separate xUDT cleanup rule handles a zero input sum. If there are no
+same-token outputs, a holder can consume empty cells even after Meta
+reclamation. Any zero-valued output keeps a zero-to-zero operation on the
+transfer path. A mode change still forbids same-token cells of any amount.
+
 Both token and metadata scripts participate. Do not try to make only one side
 responsible for tracked supply.
 
@@ -397,7 +402,11 @@ interpretation time:
 - whitelist requires membership proof;
 - blacklist requires non-membership proof.
 
-Access-mode transitions belong to `xudt-meta`.
+Access-mode transitions belong to `xudt-meta`. Keep its independent
+full-domain checks. For subsequent mints, test both input and output holders
+alongside pure mint and initial issuance. Token scripts must consult matching
+Meta inputs before CellDeps. Only a local shard edit with neither Meta input
+nor Meta output uses the Meta dependency as its authority source.
 
 Shard lifecycle belongs to `access-list`.
 
@@ -412,6 +421,10 @@ outputs for normal insert/delete/split/merge updates. Full-domain requirements
 are reserved for global access-mode changes and active AccessList destruction.
 
 ## Extension Rules
+
+Use `core::ffi::c_int` for dynamic `udt_validate` and `udt_authorize`.
+Keep nonzero return tests that would become zero if truncated to a byte.
+Spawn exit codes retain their original ABI.
 
 xUDT extension configuration belongs to `xudt-meta`.
 

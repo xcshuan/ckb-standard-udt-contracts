@@ -1,6 +1,42 @@
 use super::*;
 
 #[test]
+fn access_list_lifecycle_ignores_unrelated_meta_dependency_data() {
+    // The fixture isolates access-list using an always-success Meta type.
+    // An unreadable dependency with the same type must never fill a missing side.
+    for (old, new, create, destroy) in [
+        (0, CONFIG_ACCESS_ENABLED, true, false),
+        (0, CONFIG_ACCESS_ENABLED, false, false),
+        (CONFIG_ACCESS_ENABLED, 0, false, true),
+    ] {
+        let full = || vec![full_domain_shard(Vec::new())];
+        let AccessListCase { mut context, tx } = access_list_transition_tx(
+            old,
+            new,
+            true,
+            if old == 0 { vec![] } else { full() },
+            if new == 0 { vec![] } else { full() },
+        );
+        let output = tx.outputs().get(0).unwrap();
+        let dep = create_typed_cell(
+            &mut context,
+            &output.lock(),
+            &output.type_().to_opt().unwrap(),
+            100_000_000_000,
+            Bytes::new(),
+        );
+        let mut builder = tx.as_advanced_builder().cell_dep(cell_dep(dep));
+        if create {
+            builder = builder.set_inputs(tx.inputs().into_iter().skip(1).collect());
+        }
+        if destroy {
+            builder = builder.set_outputs(vec![]).set_outputs_data(vec![]);
+        }
+        expect_tx_pass(&context, &builder.build());
+    }
+}
+
+#[test]
 fn access_list_disabled_to_disabled_rejects_access_list_inputs_or_outputs() {
     let with_input =
         access_list_transition_tx(0, 0, true, vec![full_domain_shard(Vec::new())], Vec::new());

@@ -144,8 +144,8 @@ fn xudt_protocol_burn_access_mode_switch_does_not_skip_access_checks() {
     let mut fixture = XudtFixture::new_with_always_success_meta();
     let authority = input_lock_authority(fixture.lock.script_hash);
     let meta_input = fixture.live_meta_input_with_authority(
-        CONFIG_ACCESS_ENABLED | CONFIG_ACCESS_WHITELIST,
-        0,
+        CONFIG_SUPPLY_TRACKED | CONFIG_ACCESS_ENABLED | CONFIG_ACCESS_WHITELIST,
+        100,
         Some(authority.clone()),
     );
     let udt_input = fixture.live_udt_input(100);
@@ -168,7 +168,11 @@ fn xudt_protocol_burn_access_mode_switch_does_not_skip_access_checks() {
         ))
         .output_data(
             fixture
-                .output_meta_data(CONFIG_ACCESS_ENABLED, 0, Some(authority))
+                .output_meta_data(
+                    CONFIG_SUPPLY_TRACKED | CONFIG_ACCESS_ENABLED,
+                    40,
+                    Some(authority),
+                )
                 .pack(),
         )
         .output_data(udt_amount_bytes(40).pack())

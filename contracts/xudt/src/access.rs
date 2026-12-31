@@ -8,15 +8,9 @@ use ckb_std::{
 
 use crate::{config::ACCESS_LIST_CODE_HASH, error::Error, meta};
 use standard_udt_script_utils::cells::{bound_type_hash, load_access_list_range};
-use standard_udt_types::metadata::{AccessListShard, XudtMeta};
+use standard_udt_types::metadata::{AccessListProof, XudtMeta};
 
 const LOCK_BATCH_SIZE: usize = 64;
-
-#[derive(Clone, Copy)]
-pub enum CheckedLocks {
-    Outputs,
-    InputsAndOutputs,
-}
 
 #[derive(Clone, Copy)]
 struct ShardIndex {
@@ -25,29 +19,16 @@ struct ShardIndex {
     dep_index: usize,
 }
 
-pub fn validate_if_enabled(
-    meta_type_hash: &[u8; 32],
-    meta_data: &XudtMeta,
-    checked_locks: CheckedLocks,
-) -> Result<(), Error> {
+pub fn validate_if_enabled(meta_type_hash: &[u8; 32], meta_data: &XudtMeta) -> Result<(), Error> {
     if !meta::is_access_enabled(meta_data) {
         return Ok(());
     }
 
-    validate_checked_locks(meta_type_hash, meta::is_whitelist(meta_data), checked_locks)
-}
-
-fn validate_checked_locks(
-    meta_type_hash: &[u8; 32],
-    whitelist: bool,
-    checked_locks: CheckedLocks,
-) -> Result<(), Error> {
-    AccessVerifier::new(meta_type_hash, whitelist, checked_locks)?.validate()
+    AccessVerifier::new(meta_type_hash, meta::is_whitelist(meta_data))?.validate()
 }
 
 struct AccessVerifier {
     whitelist: bool,
-    checked_locks: CheckedLocks,
     shard_index: Vec<ShardIndex>,
     locks: Vec<[u8; 32]>,
     cached_shards: [Option<CachedShard>; 2],
@@ -55,18 +36,13 @@ struct AccessVerifier {
 
 struct CachedShard {
     dep_index: usize,
-    shard: AccessListShard,
+    shard: AccessListProof,
 }
 
 impl AccessVerifier {
-    fn new(
-        meta_type_hash: &[u8; 32],
-        whitelist: bool,
-        checked_locks: CheckedLocks,
-    ) -> Result<Self, Error> {
+    fn new(meta_type_hash: &[u8; 32], whitelist: bool) -> Result<Self, Error> {
         Ok(Self {
             whitelist,
-            checked_locks,
             shard_index: build_shard_index(meta_type_hash)?,
             locks: Vec::new(),
             cached_shards: [None, None],
@@ -74,7 +50,7 @@ impl AccessVerifier {
     }
 
     fn validate(&mut self) -> Result<(), Error> {
-        for source in self.checked_sources().iter().copied() {
+        for source in [Source::GroupInput, Source::GroupOutput] {
             self.collect_batched_from_source(source)?;
         }
 
@@ -102,13 +78,6 @@ impl AccessVerifier {
         self.validate_lock_batch()?;
         self.locks.clear();
         Ok(())
-    }
-
-    fn checked_sources(&self) -> &'static [Source] {
-        match self.checked_locks {
-            CheckedLocks::Outputs => &[Source::GroupOutput],
-            CheckedLocks::InputsAndOutputs => &[Source::GroupInput, Source::GroupOutput],
-        }
     }
 
     fn validate_lock_batch(&mut self) -> Result<(), Error> {
@@ -146,10 +115,7 @@ impl AccessVerifier {
             {
                 let lock_hash = self.locks[lock_index];
                 let member = self.shard_contains(current.dep_index, &lock_hash)?;
-                if self.whitelist && !member {
-                    return Err(Error::AccessDenied);
-                }
-                if !self.whitelist && member {
+                if self.whitelist != member {
                     return Err(Error::AccessDenied);
                 }
                 lock_index += 1;
@@ -160,43 +126,21 @@ impl AccessVerifier {
     }
 
     fn shard_contains(&mut self, dep_index: usize, lock_hash: &[u8; 32]) -> Result<bool, Error> {
-        if self.cached_shards[0]
-            .as_ref()
-            .is_some_and(|cached| cached.dep_index == dep_index)
-        {
-            return Ok(self.cached_shards[0]
-                .as_ref()
-                .unwrap()
-                .shard
-                .entries
-                .binary_search(lock_hash)
-                .is_ok());
+        if let Some(hit) = self.cached_shards.iter().position(|slot| {
+            slot.as_ref()
+                .is_some_and(|cached| cached.dep_index == dep_index)
+        }) {
+            self.cached_shards.swap(0, hit);
+        } else {
+            let data = load_cell_data(dep_index, Source::CellDep)?;
+            let shard = AccessListProof::from_bytes(data).map_err(|_| Error::InvalidShardData)?;
+            self.cached_shards[1] = self.cached_shards[0].take();
+            self.cached_shards[0] = Some(CachedShard { dep_index, shard });
         }
-        if self.cached_shards[1]
+        let cached = self.cached_shards[0]
             .as_ref()
-            .is_some_and(|cached| cached.dep_index == dep_index)
-        {
-            self.cached_shards.swap(0, 1);
-            return Ok(self.cached_shards[0]
-                .as_ref()
-                .unwrap()
-                .shard
-                .entries
-                .binary_search(lock_hash)
-                .is_ok());
-        }
-
-        let data = load_cell_data(dep_index, Source::CellDep).map_err(Error::from)?;
-        let shard = parse_access_list_shard(&data)?;
-        self.cached_shards[1] = self.cached_shards[0].take();
-        self.cached_shards[0] = Some(CachedShard { dep_index, shard });
-        Ok(self.cached_shards[0]
-            .as_ref()
-            .unwrap()
-            .shard
-            .entries
-            .binary_search(lock_hash)
-            .is_ok())
+            .ok_or(Error::InvalidShardData)?;
+        Ok(cached.shard.contains(lock_hash))
     }
 }
 
@@ -234,8 +178,4 @@ fn build_shard_index(meta_type_hash: &[u8; 32]) -> Result<Vec<ShardIndex>, Error
             Err(error) => return Err(error.into()),
         }
     }
-}
-
-fn parse_access_list_shard(data: &[u8]) -> Result<AccessListShard, Error> {
-    AccessListShard::from_slice(data).map_err(|_| Error::InvalidShardData)
 }

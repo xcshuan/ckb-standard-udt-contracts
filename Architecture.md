@@ -186,10 +186,10 @@ interpretation differs:
 - whitelist requires membership proof for each checked holder lock;
 - blacklist requires non-membership proof for each checked holder lock.
 
-xUDT access control is holder-based. For token movement, xUDT checks the
-relevant xUDT input and output holder locks: transfers and protocol burns check
-both sides, subsequent mint checks outputs, and pure user destruction with a zero output sum
-remains available without holder access.
+Transfers, protocol burns and subsequent mints check every xUDT input and
+output holder lock in the group. Funding cells outside that group need no
+proof. Pure mints only have output holders. Full holder destruction remains
+available without holder access.
 
 ## Script Responsibility Matrix
 
@@ -218,7 +218,7 @@ The token type script sees token cells and classifies the operation:
 
 ```text
 outputs > inputs  mint
-outputs = inputs  transfer or metadata-only update
+outputs = inputs  transfer, empty-cell cleanup or metadata-only update
 outputs < inputs  protocol burn or user destruction
 ```
 
@@ -228,7 +228,16 @@ and does not restore tracked minting capacity. For xUDT, a positive remaining
 output sum still triggers transfer checks. A zero output sum can bypass those
 checks even when zero-amount token outputs exist.
 
+A separate xUDT cleanup rule handles a zero input sum. If there are no
+same-token outputs, a holder can consume empty cells even after Meta
+reclamation. Any zero-valued output keeps a zero-to-zero operation on the
+transfer path. A mode change still forbids same-token cells of any amount.
+
 The metadata type script sees metadata cells and validates `current_supply`.
+For tracked updates, each matching type hash contributes to both the amount
+and the presence check in one scan per side. Even a zero-valued input counts
+for the mode-change restriction. Untracked mode changes and reclamation
+use a type-hash presence check without reading amounts.
 
 Both metadata scripts compare input and output `decimals` before applying
 supply deltas or checking update authorities. A difference returns
@@ -402,7 +411,13 @@ Keep this invariant when changing script identity or deployment policy.
 The lifecycle script retains only the combined interval for each side.
 For global transitions xudt-meta reads matching 80-byte headers and checks
 full coverage. xudt shares the header reader for CellDeps, permits gaps between
-proofs, and validates the complete shard for each queried holder.
+proofs, and validates each queried shard on cache fill. The two-slot cache
+retains immutable, verified bytes and searches the entry slice in place.
+
+Both Meta scripts and access-list check the first 49 bytes of the node's
+serialized output lock (table header, code hash, hash type). Data2 and the
+allowlisted code hash are required. Args remain unrestricted. AccessList
+performs this check while validating each output range.
 
 Local updates can consume only the affected shard nodes. This is enough because
 the type script validates that input shards and output shards cover the same
@@ -499,10 +514,14 @@ token script during token operations.
 Token scripts use current metadata context to decide how ordinary token
 operations should be validated.
 
-Current metadata context may come from:
+Both token scripts prefer a unique matching input. A matching CellDep is
+consulted only when that input is absent. A malformed or duplicate input
+stops validation.
 
-- metadata input cells;
-- metadata cells referenced through cell deps.
+AccessList reads the actual Meta pair. Creation requires output Access,
+updates require input Access, and reclamation requires input Admin. Only
+local edits with neither side present may use the read-only Meta dependency.
+A dependency cannot replace either side of a lifecycle transition.
 
 The token scripts use this current metadata as read-only context. Metadata
 output cells are read only in location-specific flows such as initial token

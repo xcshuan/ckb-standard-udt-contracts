@@ -27,7 +27,7 @@ pub unsafe extern "C" fn udt_validate(
     ext_data_ptr: *const u8,
     ext_data_len: usize,
     mint_authority_checked: u8,
-) -> i8 {
+) -> core::ffi::c_int {
     let ext_data = unsafe { core::slice::from_raw_parts(ext_data_ptr, ext_data_len) };
     if ext_data == b"require_mint_checked" && mint_authority_checked != 1 {
         return 1;

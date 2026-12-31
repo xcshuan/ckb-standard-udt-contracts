@@ -1,17 +1,10 @@
-use ckb_std::{
-    ckb_constants::Source,
-    error::SysError,
-    high_level::{load_cell_data, load_cell_type_hash, load_script},
-};
+use ckb_std::{ckb_constants::Source, high_level::load_script};
 
 use crate::{error::Error, meta::parser::parse_meta};
 use standard_udt_script_utils::{amount, error::ScriptError};
 use standard_udt_types::metadata::SudtMeta;
 
-pub(crate) struct CurrentMeta {
-    pub meta: SudtMeta,
-    pub source: Source,
-}
+pub(crate) type CurrentMeta = standard_udt_script_utils::meta::CurrentMeta<SudtMeta>;
 
 pub fn load_meta_type_hash_arg() -> Result<[u8; 32], Error> {
     let script = load_script().map_err(Error::from)?;
@@ -30,42 +23,23 @@ pub fn collect_group_amount(source: Source) -> Result<u128, Error> {
 }
 
 pub(crate) fn find_current_meta(meta_type_hash: &[u8; 32]) -> Result<Option<CurrentMeta>, Error> {
-    if let Some(meta) = find_meta_in_source(meta_type_hash, Source::CellDep)? {
-        return Ok(Some(CurrentMeta {
-            meta,
-            source: Source::CellDep,
-        }));
-    }
-    Ok(
-        find_meta_in_source(meta_type_hash, Source::Input)?.map(|meta| CurrentMeta {
-            meta,
-            source: Source::Input,
-        }),
-    )
+    standard_udt_script_utils::meta::find_current_meta(|source| {
+        find_meta_in_source(meta_type_hash, source)
+    })
 }
 
 pub(crate) fn find_meta_in_source(
     meta_type_hash: &[u8; 32],
     source: Source,
 ) -> Result<Option<SudtMeta>, Error> {
-    let mut found = None;
-    let mut index = 0;
-
-    loop {
-        match load_cell_type_hash(index, source) {
-            Ok(Some(type_hash)) if &type_hash == meta_type_hash => {
-                if found.is_some() {
-                    return Err(Error::MetaNotUnique);
-                }
-                let data = load_cell_data(index, source).map_err(Error::from)?;
-                found = Some(parse_meta(&data)?);
-                index += 1;
-            }
-            Ok(_) => index += 1,
-            Err(SysError::IndexOutOfBound) => return Ok(found),
-            Err(error) => return Err(error.into()),
-        }
-    }
+    standard_udt_script_utils::meta::load_unique_meta(
+        meta_type_hash,
+        source,
+        Error::MetaNotUnique,
+        Error::from,
+    )?
+    .map(|data| parse_meta(&data))
+    .transpose()
 }
 
 fn map_amount_error(error: ScriptError) -> Error {

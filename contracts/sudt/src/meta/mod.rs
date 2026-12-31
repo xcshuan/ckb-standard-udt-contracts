@@ -4,5 +4,4 @@ mod parser;
 mod supply;
 
 pub use cells::{collect_group_amount, load_meta_type_hash_arg};
-#[allow(unused_imports)]
 pub use supply::validate_mint;

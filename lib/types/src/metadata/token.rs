@@ -1,6 +1,6 @@
 use alloc::vec::Vec;
 
-use crate::molecule::prelude::{Builder, Entity};
+use crate::molecule::prelude::{Builder, Entity, Reader};
 
 use crate::{error::Error, generated};
 
@@ -12,7 +12,7 @@ use super::{
         MAX_METADATA_EXTRA_DATA_BYTES, MAX_METADATA_NAME_BYTES, MAX_METADATA_SYMBOL_BYTES,
         MAX_METADATA_URI_BYTES,
     },
-    extension::{pack_extension_vec, unpack_extension_vec, validate_extensions, Extension},
+    extension::{pack_extension_vec, unpack_extension_vec, Extension},
 };
 
 #[derive(Clone, Debug, PartialEq)]
@@ -84,10 +84,10 @@ impl TryFrom<&[u8]> for SudtMeta {
     type Error = Error;
 
     fn try_from(data: &[u8]) -> Result<Self, Self::Error> {
-        let raw = generated::metadata::SudtMeta::from_slice(data)?;
+        let raw = generated::metadata::SudtMetaReader::from_slice(data)?;
         let meta = Self {
-            config_flags: raw.config_flags().into(),
-            decimals: raw.decimals().into(),
+            config_flags: raw.config_flags().as_slice()[0],
+            decimals: raw.decimals().as_slice()[0],
             current_supply: unpack_u128(raw.current_supply()),
             max_supply: raw.max_supply().to_opt().map(unpack_u128),
             admin_authority: unpack_authority_opt(raw.admin_authority())?,
@@ -113,7 +113,7 @@ impl XudtMeta {
         validate_xudt_config(self.config_flags, self.current_supply)?;
         validate_max_supply(self.config_flags, self.current_supply, self.max_supply)?;
         validate_metadata_sizes(&self.name, &self.symbol, &self.uri, &self.extra_data)?;
-        validate_extensions(&self.extensions)?;
+        let extensions = pack_extension_vec(&self.extensions)?;
         Ok(generated::metadata::XudtMeta::new_builder()
             .config_flags(self.config_flags.into())
             .decimals(self.decimals.into())
@@ -127,7 +127,7 @@ impl XudtMeta {
             .mint_authority(pack_authority_opt(&self.mint_authority)?)
             .metadata_authority(pack_authority_opt(&self.metadata_authority)?)
             .access_authority(pack_authority_opt(&self.access_authority)?)
-            .extensions(pack_extension_vec(&self.extensions)?)
+            .extensions(extensions)
             .name(pack_bytes(&self.name))
             .symbol(pack_bytes(&self.symbol))
             .uri(pack_bytes(&self.uri))
@@ -144,10 +144,10 @@ impl TryFrom<&[u8]> for XudtMeta {
     type Error = Error;
 
     fn try_from(data: &[u8]) -> Result<Self, Self::Error> {
-        let raw = generated::metadata::XudtMeta::from_slice(data)?;
+        let raw = generated::metadata::XudtMetaReader::from_slice(data)?;
         let meta = Self {
-            config_flags: raw.config_flags().into(),
-            decimals: raw.decimals().into(),
+            config_flags: raw.config_flags().as_slice()[0],
+            decimals: raw.decimals().as_slice()[0],
             current_supply: unpack_u128(raw.current_supply()),
             max_supply: raw.max_supply().to_opt().map(unpack_u128),
             admin_authority: unpack_authority_opt(raw.admin_authority())?,

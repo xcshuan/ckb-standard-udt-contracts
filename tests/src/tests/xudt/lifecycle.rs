@@ -1,6 +1,37 @@
 use super::*;
 
 #[test]
+fn zero_balance_cleanup_requires_an_empty_output_group() {
+    for flags in [None, Some(CONFIG_PAUSED), Some(CONFIG_ACCESS_ENABLED)] {
+        let mut f = XudtFixture::new();
+        let mut tx = TransactionBuilder::default()
+            .input(f.live_udt_input(0))
+            .input(f.live_udt_input(0));
+        if let Some(flags) = flags {
+            tx = tx.cell_dep(cell_dep(f.live_meta_dep(flags, 0, false).previous_output()));
+        }
+        let cleanup = f.complete(tx.build());
+        expect_tx_pass(&f.context, &cleanup);
+
+        let transfer = cleanup
+            .as_advanced_builder()
+            .output(typed_output(
+                &f.lock.script,
+                &f.xudt.script,
+                100_000_000_000,
+            ))
+            .output_data(udt_amount_bytes(0).pack())
+            .build();
+        let code = match flags {
+            None => 41,
+            Some(CONFIG_PAUSED) => 45,
+            _ => 60,
+        };
+        crate::fixtures::expect_input_type_failure(&f.context, &transfer, 0, &f.xudt.script, code);
+    }
+}
+
+#[test]
 fn xudt_transfer_requires_meta() {
     let mut fixture = XudtFixture::new();
     let udt_input = fixture.live_udt_input(100);

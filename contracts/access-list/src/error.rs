@@ -21,7 +21,6 @@ pub enum Error {
     MetaNotUnique,
     AuthorityMissing,
     AuthorityFailed,
-    UnsupportedAuthorityLocation,
     InvalidShardData,
     InvalidShardSet,
 }
@@ -47,7 +46,6 @@ impl Error {
             Self::MetaNotUnique => 41,
             Self::AuthorityMissing => 50,
             Self::AuthorityFailed => 51,
-            Self::UnsupportedAuthorityLocation => 52,
             Self::InvalidShardData => 60,
             Self::InvalidShardSet => 61,
         }
@@ -70,7 +68,6 @@ impl From<TypesError> for Error {
     }
 }
 
-#[allow(unreachable_patterns)]
 impl From<SysError> for Error {
     fn from(error: SysError) -> Self {
         match error {
@@ -83,7 +80,6 @@ impl From<SysError> for Error {
             SysError::OtherEndClosed => Self::SysOtherEndClosed,
             SysError::MaxVmsSpawned => Self::SysMaxVmsSpawned,
             SysError::MaxFdsCreated => Self::SysMaxFdsCreated,
-            SysError::Unknown(_) => Self::SyscallUnknown,
             _ => Self::SyscallUnknown,
         }
     }

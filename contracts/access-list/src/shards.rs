@@ -1,5 +1,5 @@
 use ckb_std::{ckb_constants::Source, error::SysError, high_level::load_cell_data};
-use standard_udt_script_utils::cells::load_access_list_range;
+use standard_udt_script_utils::cells::{is_allowed_state_lock, load_access_list_range};
 use standard_udt_types::metadata::{AccessListRange, AccessListShard};
 
 use crate::{error::Error, mode::AccessMode};
@@ -20,6 +20,9 @@ pub fn group_coverage(source: Source) -> Result<Option<AccessListRange>, Error> 
         };
         match range {
             Ok(Some(range)) => {
+                if source == Source::GroupOutput && !is_allowed_state_lock(index)? {
+                    return Err(Error::InvalidArgs);
+                }
                 coverage = Some(match coverage {
                     None => range,
                     Some(previous) => previous.join(range).ok_or(Error::InvalidShardSet)?,

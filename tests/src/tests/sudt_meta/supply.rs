@@ -96,6 +96,22 @@ fn sudt_meta_update_rejects_mint_authority_recreation() {
     let (context, tx) = update_meta_tx_with_data(|lock_hash, _| {
         (
             tracked_meta_data(0),
+            build_sudt_meta_bytes(
+                CONFIG_SUPPLY_TRACKED,
+                0,
+                Some(input_lock_authority(lock_hash)),
+                None,
+            ),
+        )
+    });
+    expect_tx_fail_with_code(&context, &tx, "error code 50");
+}
+
+#[test]
+fn sudt_meta_update_rejects_admin_recreation() {
+    let (context, tx) = update_meta_tx_with_data(|lock_hash, _| {
+        (
+            tracked_meta_data(0),
             admin_meta(CONFIG_SUPPLY_TRACKED, 0, lock_hash),
         )
     });

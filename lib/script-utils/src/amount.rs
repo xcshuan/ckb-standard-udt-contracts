@@ -4,17 +4,7 @@ use crate::error::ScriptError;
 
 const UDT_AMOUNT_LEN: usize = 16;
 
-pub fn decode_amount(data: &[u8]) -> Result<u128, ScriptError> {
-    if data.len() < UDT_AMOUNT_LEN {
-        return Err(ScriptError::AmountEncoding);
-    }
-
-    let mut raw = [0u8; UDT_AMOUNT_LEN];
-    raw.copy_from_slice(&data[..UDT_AMOUNT_LEN]);
-    Ok(u128::from_le_bytes(raw))
-}
-
-pub fn load_cell_amount(index: usize, source: Source) -> Result<Option<u128>, ScriptError> {
+pub(crate) fn load_cell_amount(index: usize, source: Source) -> Result<Option<u128>, ScriptError> {
     let mut raw = [0u8; UDT_AMOUNT_LEN];
     decode_loaded_amount(syscalls::load_cell_data(&mut raw, 0, index, source), &raw)
 }
@@ -60,21 +50,31 @@ mod tests {
     fn decodes_little_endian_u128_amount() {
         let amount = 0x1122_3344_5566_7788_99aa_bbcc_ddee_ff00u128;
 
-        assert_eq!(decode_amount(&amount.to_le_bytes()), Ok(amount));
+        assert_eq!(
+            decode_loaded_amount(Ok(16), &amount.to_le_bytes()),
+            Ok(Some(amount))
+        );
     }
 
     #[test]
     fn rejects_amount_data_shorter_than_sixteen_bytes() {
-        assert_eq!(decode_amount(&[0u8; 15]), Err(ScriptError::AmountEncoding));
+        assert_eq!(
+            decode_loaded_amount(Ok(15), &[0u8; 16]),
+            Err(ScriptError::AmountEncoding)
+        );
     }
 
     #[test]
-    fn ignores_trailing_amount_data_bytes() {
-        let amount = 0x1122_3344_5566_7788_99aa_bbcc_ddee_ff00u128;
-        let mut data = amount.to_le_bytes().to_vec();
-        data.extend_from_slice(&[0xff; 8]);
-
-        assert_eq!(decode_amount(&data), Ok(amount));
+    fn only_end_of_group_stops_the_scan() {
+        let raw = [0; UDT_AMOUNT_LEN];
+        assert_eq!(
+            decode_loaded_amount(Err(SysError::IndexOutOfBound), &raw),
+            Ok(None)
+        );
+        assert_eq!(
+            decode_loaded_amount(Err(SysError::ItemMissing), &raw),
+            Err(ScriptError::SyscallUnknown)
+        );
     }
 
     #[test]

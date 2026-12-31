@@ -1,4 +1,4 @@
-use crate::molecule::prelude::{Builder, Entity};
+use crate::molecule::prelude::{Builder, Entity, Reader};
 #[cfg(feature = "no-std")]
 use ckb_std::ckb_types::{packed::Script, prelude::*};
 #[cfg(all(feature = "std", not(feature = "no-std")))]
@@ -71,17 +71,17 @@ impl Authority {
 }
 
 pub(crate) fn unpack_authority_opt(
-    opt: generated::metadata::AuthorityOpt,
+    opt: generated::metadata::AuthorityOptReader<'_>,
 ) -> Result<Option<Authority>, Error> {
     opt.to_opt().map(unpack_authority).transpose()
 }
 
 pub(crate) fn unpack_authority(
-    authority: generated::metadata::Authority,
+    authority: generated::metadata::AuthorityReader<'_>,
 ) -> Result<Authority, Error> {
     let parsed = Authority {
-        authority_type: AuthorityType::try_from(u8::from(authority.authority_type()))?,
-        script_hash: authority.script_hash().into(),
+        authority_type: AuthorityType::try_from(authority.authority_type().as_slice()[0])?,
+        script_hash: *<&[u8; 32]>::from(authority.script_hash()),
         script: authority
             .script()
             .to_opt()

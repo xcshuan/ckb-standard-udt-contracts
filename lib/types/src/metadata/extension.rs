@@ -1,6 +1,6 @@
 use alloc::vec::Vec;
 
-use crate::molecule::prelude::{Builder, Entity};
+use crate::molecule::prelude::{Builder, Entity, Reader};
 #[cfg(feature = "no-std")]
 use ckb_std::ckb_types::{packed::Script, prelude::*};
 #[cfg(all(feature = "std", not(feature = "no-std")))]
@@ -53,23 +53,23 @@ pub struct Extension {
 }
 
 pub(crate) fn unpack_extension_vec(
-    raw: generated::metadata::ExtensionVec,
+    raw: generated::metadata::ExtensionVecReader<'_>,
 ) -> Result<Vec<Extension>, Error> {
     if raw.len() > MAX_EXTENSIONS {
         return Err(Error::ExtensionsTooMany);
     }
 
     let extensions = raw
-        .into_iter()
+        .iter()
         .map(unpack_extension)
         .collect::<Result<Vec<_>, Error>>()?;
     validate_extensions(&extensions)?;
     Ok(extensions)
 }
 
-fn unpack_extension(raw: generated::metadata::Extension) -> Result<Extension, Error> {
+fn unpack_extension(raw: generated::metadata::ExtensionReader<'_>) -> Result<Extension, Error> {
     Ok(Extension {
-        extension_type: ExtensionType::try_from(u8::from(raw.extension_type()))?,
+        extension_type: ExtensionType::try_from(raw.extension_type().as_slice()[0])?,
         script: Script::from_slice(raw.script().as_slice())?,
     })
 }

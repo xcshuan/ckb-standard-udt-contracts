@@ -9,7 +9,7 @@ use crate::{
 };
 use standard_udt_script_utils::{
     authority::AuthorityVerifier, error::ScriptError, supply::apply_supply_delta,
-    token::transaction_token_delta,
+    token::transaction_token_changes,
 };
 use standard_udt_types::metadata::{XudtMeta, paused};
 
@@ -30,13 +30,15 @@ pub fn validate_update(
         return Err(Error::ImmutableDecimals);
     }
 
-    if !is_supply_tracked(output.config_flags) && output.current_supply != 0 {
-        return Err(Error::InvalidSupply);
-    }
-
-    if is_supply_tracked(output.config_flags) {
-        validate_supply_delta(input.current_supply, output.current_supply, meta_type_hash)?;
-    }
+    let tracked_presence = if is_supply_tracked(output.config_flags) {
+        Some(validate_supply_delta(
+            input.current_supply,
+            output.current_supply,
+            meta_type_hash,
+        )?)
+    } else {
+        None
+    };
 
     let mut verifier = AuthorityVerifier::new();
     let admin = input.admin_authority.as_ref();
@@ -74,7 +76,13 @@ pub fn validate_update(
             .map_err(Error::from_authority)?;
     }
 
-    validate_access_mode_transition(input, output, meta_type_hash, &mut verifier)?;
+    validate_access_mode_transition(
+        input,
+        output,
+        meta_type_hash,
+        tracked_presence,
+        &mut verifier,
+    )?;
 
     Ok(())
 }
@@ -108,12 +116,12 @@ fn validate_supply_delta(
     input_supply: u128,
     output_supply: u128,
     meta_type_hash: &[u8; 32],
-) -> Result<(), Error> {
-    let delta =
-        transaction_token_delta(meta_type_hash, &XUDT_CODE_HASH).map_err(map_supply_error)?;
-    let expected = apply_supply_delta(input_supply, delta).map_err(map_supply_error)?;
+) -> Result<bool, Error> {
+    let changes =
+        transaction_token_changes(meta_type_hash, &XUDT_CODE_HASH).map_err(map_supply_error)?;
+    let expected = apply_supply_delta(input_supply, changes.delta).map_err(map_supply_error)?;
     if output_supply == expected {
-        Ok(())
+        Ok(changes.has_cells)
     } else {
         Err(Error::InvalidSupply)
     }
@@ -134,6 +142,7 @@ fn validate_access_mode_transition(
     input: &XudtMeta,
     output: &XudtMeta,
     meta_type_hash: &[u8; 32],
+    tracked_presence: Option<bool>,
     verifier: &mut AuthorityVerifier,
 ) -> Result<(), Error> {
     let input_enabled = access_enabled(input.config_flags);
@@ -150,7 +159,11 @@ fn validate_access_mode_transition(
         .require(input.access_authority.as_ref())
         .map_err(Error::from_authority)?;
 
-    if has_bound_xudt_cells(meta_type_hash)? {
+    let has_tokens = match tracked_presence {
+        Some(present) => present,
+        None => has_bound_xudt_cells(meta_type_hash)?,
+    };
+    if has_tokens {
         return Err(Error::AccessModeTokenCells);
     }
 

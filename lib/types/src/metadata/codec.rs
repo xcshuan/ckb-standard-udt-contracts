@@ -11,19 +11,15 @@ pub(crate) fn pack_bytes(data: &[u8]) -> generated::blockchain::Bytes {
     data.iter().copied().collect()
 }
 
-pub(crate) fn unpack_bytes(raw: generated::blockchain::Bytes) -> Vec<u8> {
-    raw.raw_data().to_vec()
-}
-
 pub(crate) fn unpack_limited_bytes(
-    raw: generated::blockchain::Bytes,
+    raw: generated::blockchain::BytesReader<'_>,
     max_len: usize,
 ) -> Result<Vec<u8>, Error> {
-    let data = unpack_bytes(raw);
+    let data = raw.raw_data();
     if data.len() > max_len {
         return Err(Error::MetadataTooLarge);
     }
-    Ok(data)
+    Ok(data.to_vec())
 }
 
 pub(crate) fn validate_metadata_sizes(
@@ -46,6 +42,6 @@ pub(crate) fn pack_u128(value: u128) -> generated::metadata::Uint128 {
     generated::metadata::Uint128::from(value.to_le_bytes())
 }
 
-pub(crate) fn unpack_u128(raw: generated::metadata::Uint128) -> u128 {
-    u128::from_le_bytes(raw.into())
+pub(crate) fn unpack_u128(raw: generated::metadata::Uint128Reader<'_>) -> u128 {
+    u128::from_le_bytes(*<&[u8; 16]>::from(raw))
 }

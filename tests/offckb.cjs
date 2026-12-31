@@ -612,6 +612,59 @@ async function run() {
     await configure('new editor edits', alice, { name: '0x43' })
     await configure('editor resigns', alice, { editor: undefined })
     await configure('cannot restore editor', alice, { editor: bobRole }, 50)
+
+    // Only Bob is whitelisted. Alice may authorize mint, but her holding cannot
+    // be spent as part of that mint. A capacity-only input never needs proof.
+    tx = await make()
+    meta = script(name + '-meta', ccc.hashTypeId(tx.inputs[0], 0))
+    list = script('access-list', meta.hash())
+    const restrictedToken = script(name, meta.hash())
+    addMeta(tx, 10n)
+    tx.addOutput({ lock: owner, type: restrictedToken }, ccc.numLeToBytes(10n, 16))
+    tx.addOutput({ lock: owner, type: restrictedToken }, ccc.numLeToBytes(0n, 16))
+    const [initial, blocked, empty] = await send('create with zero holding', tx)
+    state = initial
+    live = []
+    await mode('whitelist Bob only', 7, [
+      shard.encode({ range: { start: key(0n), end: key(max) }, entries: [recipient.hash()] }),
+    ])
+    let bobHolding
+    for (const mixed of [true, false]) {
+      tx = await make()
+      tx.addInput(state)
+      if (mixed) tx.addInput(blocked)
+      dep(tx, live[0].outPoint)
+      addMeta(tx, 11n, 7)
+      tx.addOutput({ lock: recipient, type: restrictedToken }, ccc.numLeToBytes(mixed ? 11n : 1n, 16))
+      if (mixed) await send('mixed mint with excluded input', tx, 61)
+      else {
+        const [issued, minted] = await send('pure mint to Bob', tx)
+        state = issued
+        bobHolding = minted
+      }
+    }
+    await mode('disable before redemption', 1, [])
+    for (const [signer, cell, supply] of [[alice, blocked, 1n], [bob, bobHolding, 0n]]) {
+      tx = await make(signer)
+      tx.addInput(state)
+      tx.addInput(cell)
+      // Bob must hold Mint before he can finish the protocol burn.
+      addMeta(tx, supply, 1, { mint: bobRole })
+      const [next] = await send('redeem down to ' + supply, tx, undefined, signer)
+      state = next
+    }
+    tx = await make()
+    tx.addInput(state)
+    tx.addOutput({ lock: owner }, '0x')
+    await send('reclaim before zero cleanup', tx)
+    tx = await make()
+    tx.addInput(empty)
+    tx.addOutput({ lock: owner, type: restrictedToken }, ccc.numLeToBytes(0n, 16))
+    await send('zero transfer without meta', tx, 41)
+    tx = await make()
+    tx.addInput(empty)
+    tx.addOutput({ lock: owner }, '0x')
+    await send('zero cleanup after meta reclamation', tx)
   }
   console.log(compareShards ? 'OffCKB comparison PASS' : 'OffCKB PASS')
 }

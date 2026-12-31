@@ -15,35 +15,19 @@ use ckb_std::{
     syscalls::wait,
 };
 
-#[cfg(target_arch = "riscv64")]
-use crate::meta;
 use crate::{error::Error, validation::Operation};
 use standard_udt_types::metadata::Extension;
 #[cfg(target_arch = "riscv64")]
 use standard_udt_types::metadata::{ExtensionType, executable_hash_type};
 
 #[cfg(target_arch = "riscv64")]
-type ExtensionFn = unsafe extern "C" fn(*const u8, u8, u8, *const u8, usize, u8) -> i8;
-
-pub type MintAuthorityContext = Option<bool>;
-
-#[cfg(target_arch = "riscv64")]
-const fn mint_authority_context_code(value: MintAuthorityContext) -> u8 {
-    match value {
-        Some(true) => 1,
-        Some(false) => 0,
-        None => 2,
-    }
-}
+type ExtensionFn =
+    unsafe extern "C" fn(*const u8, u8, u8, *const u8, usize, u8) -> core::ffi::c_int;
 
 #[cfg(target_arch = "riscv64")]
-pub fn run_extensions(
-    operation: Operation,
-    extensions: &[Extension],
-    mint_authority_context: MintAuthorityContext,
-) -> Result<(), Error> {
+pub fn run_extensions(operation: Operation, extensions: &[Extension]) -> Result<(), Error> {
     for (index, extension) in extensions.iter().enumerate() {
-        match meta::extension_kind(extension) {
+        match extension.extension_type {
             ExtensionType::InputLock => {
                 require_input_lock_extension(extension)?;
             }
@@ -54,11 +38,9 @@ pub fn run_extensions(
                 require_type_extension(extension, Source::Output)?;
             }
             ExtensionType::DynamicLinking => {
-                run_dynamic_linking_extension(operation, index, extension, mint_authority_context)?
+                run_dynamic_linking_extension(operation, index, extension)?
             }
-            ExtensionType::Spawn => {
-                run_spawn_extension(operation, index, extension, mint_authority_context)?
-            }
+            ExtensionType::Spawn => run_spawn_extension(operation, index, extension)?,
         }
     }
     Ok(())
@@ -66,9 +48,7 @@ pub fn run_extensions(
 
 #[cfg(target_arch = "riscv64")]
 fn require_input_lock_extension(extension: &Extension) -> Result<(), Error> {
-    let script_hash: [u8; 32] = meta::extension_script(extension)
-        .calc_script_hash()
-        .unpack();
+    let script_hash: [u8; 32] = extension.script.calc_script_hash().unpack();
     let mut index = 0;
 
     loop {
@@ -83,9 +63,7 @@ fn require_input_lock_extension(extension: &Extension) -> Result<(), Error> {
 
 #[cfg(target_arch = "riscv64")]
 fn require_type_extension(extension: &Extension, source: Source) -> Result<(), Error> {
-    let script_hash: [u8; 32] = meta::extension_script(extension)
-        .calc_script_hash()
-        .unpack();
+    let script_hash: [u8; 32] = extension.script.calc_script_hash().unpack();
     let mut index = 0;
 
     loop {
@@ -99,11 +77,7 @@ fn require_type_extension(extension: &Extension, source: Source) -> Result<(), E
 }
 
 #[cfg(not(target_arch = "riscv64"))]
-pub fn run_extensions(
-    _operation: Operation,
-    extensions: &[Extension],
-    _mint_authority_context: MintAuthorityContext,
-) -> Result<(), Error> {
+pub fn run_extensions(_operation: Operation, extensions: &[Extension]) -> Result<(), Error> {
     if extensions.is_empty() {
         Ok(())
     } else {
@@ -116,9 +90,8 @@ fn run_dynamic_linking_extension(
     operation: Operation,
     index: usize,
     extension: &Extension,
-    mint_authority_context: MintAuthorityContext,
 ) -> Result<(), Error> {
-    let script = meta::extension_script(extension);
+    let script = &extension.script;
     let code_hash = script.code_hash().raw_data();
     let mut context = unsafe { CKBDLContext::<[u8; 128 * 1024]>::new() };
     let library = context
@@ -139,7 +112,7 @@ fn run_dynamic_linking_extension(
             index as u8,
             ext_data.as_ptr(),
             ext_data.len(),
-            mint_authority_context_code(mint_authority_context),
+            operation.mint_authority_context(),
         )
     };
 
@@ -155,18 +128,15 @@ fn run_spawn_extension(
     operation: Operation,
     index: usize,
     extension: &Extension,
-    mint_authority_context: MintAuthorityContext,
 ) -> Result<(), Error> {
-    let script = meta::extension_script(extension);
+    let script = &extension.script;
     let code_hash = script.code_hash().raw_data();
     let op = CString::new(decimal_byte(operation.code())).map_err(|_| Error::InvalidMetaData)?;
     let ext_index = CString::new(decimal_byte(index as u8)).map_err(|_| Error::InvalidMetaData)?;
     let ext_data =
         CString::new(hex_encode(&script.args().raw_data())).map_err(|_| Error::InvalidMetaData)?;
-    let checked = CString::new(decimal_byte(mint_authority_context_code(
-        mint_authority_context,
-    )))
-    .map_err(|_| Error::InvalidMetaData)?;
+    let checked = CString::new(decimal_byte(operation.mint_authority_context()))
+        .map_err(|_| Error::InvalidMetaData)?;
     let args: [&CStr; 4] = [
         op.as_c_str(),
         ext_index.as_c_str(),

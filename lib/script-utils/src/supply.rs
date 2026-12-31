@@ -7,7 +7,7 @@ pub enum SupplyDelta {
     Unchanged,
 }
 
-pub fn classify_supply_delta(input: u128, output: u128) -> Result<SupplyDelta, ScriptError> {
+pub(crate) fn classify_supply_delta(input: u128, output: u128) -> Result<SupplyDelta, ScriptError> {
     if output > input {
         Ok(SupplyDelta::Increase(
             output

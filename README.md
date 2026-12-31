@@ -132,6 +132,11 @@ and does not restore tracked minting capacity. For xUDT, a positive remaining
 output sum still triggers transfer checks. A zero output sum can bypass those
 checks even when zero-amount token outputs exist.
 
+A separate xUDT cleanup rule handles a zero input sum. If there are no
+same-token outputs, a holder can consume empty cells even after Meta
+reclamation. Any zero-valued output keeps a zero-to-zero operation on the
+transfer path. A mode change still forbids same-token cells of any amount.
+
 An xUDT metadata cell can be destroyed to reclaim CKB only when supply tracking
 is enabled, `current_supply` is zero, and `admin_authority` authorizes the
 transaction. Neither Meta may be reclaimed with bound token outputs.
@@ -278,7 +283,8 @@ int udt_validate(
 );
 ```
 
-The return value must be `0` to accept the transaction. Any non-zero return
+Both dynamic entry points (`udt_validate` and `udt_authorize`) return C
+`int` (Rust `core::ffi::c_int`). Only a full-width zero accepts the call. Any non-zero return
 value, missing extension code, load failure, spawn failure, or malformed
 extension metadata rejects the xUDT transaction.
 
@@ -291,7 +297,7 @@ operation extension_index hex(extension_data) mint_authority_checked
 `mint_authority_checked` is encoded as:
 
 - `1`: mint authority was checked for the current mint path;
-- `0`: reserved for an explicitly unchecked mint-authority context;
+- `0`: reserved and never emitted by the current contracts;
 - `2`: no mint-authority context is available.
 
 ## Supply Tracking
@@ -350,10 +356,16 @@ only in how `xudt` interprets holder membership:
 - whitelist: checked holder locks must be included in the AccessList;
 - blacklist: checked holder locks must not be included in the AccessList.
 
-xUDT access control is holder-based. Transfers and protocol burns check both
-input and output xUDT holder locks. Subsequent mint checks outputs. Pure user
-destruction with zero total xUDT output amount remains available even if the input lock is not
-currently allowed, so users can reclaim CKB from their own token cells.
+Transfers, protocol burns and subsequent mints check the holder locks of
+every xUDT input and output in the group. A pure mint has only recipients
+to prove. A mint that spends existing tokens also needs the senders' proofs.
+Capacity-only funding inputs are outside the token group. Full holder
+destruction remains available even if the holder is excluded.
+
+Both token scripts read matching Meta inputs first. Only when no matching
+input exists do they consult CellDeps. A malformed or duplicate input fails
+validation. AccessList uses a Meta CellDep only for edits with neither a
+matching Meta input nor a matching Meta output.
 
 Creating an active access mode, destroying an active mode, and switching between
 whitelist and blacklist require full-domain AccessList coverage where relevant.

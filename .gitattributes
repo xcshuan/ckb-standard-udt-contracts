@@ -1,0 +1,4 @@
+scripts/ckb-data-hash text eol=lf
+scripts/find_clang text eol=lf
+scripts/reproducible_build_docker text eol=lf
+checksums.txt text eol=lf

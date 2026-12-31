@@ -16,19 +16,14 @@ pub enum Error {
     InvalidArgs,
     AmountEncoding,
     AmountOverflow,
-    SupplyOverflow,
-    SupplyUnderflow,
     MaxSupplyRequiresTracking,
     MaxSupplyExceeded,
     InvalidMetaData,
     MetaMissing,
     MetaNotUnique,
     MetaInputMissing,
-    MetaOutputMissing,
-    MetaStateMismatch,
     AuthorityMissing,
     AuthorityFailed,
-    UnsupportedAuthorityLocation,
 }
 
 impl Error {
@@ -47,19 +42,14 @@ impl Error {
             Self::InvalidArgs => 20,
             Self::AmountEncoding => 30,
             Self::AmountOverflow => 31,
-            Self::SupplyOverflow => 32,
-            Self::SupplyUnderflow => 33,
             Self::MaxSupplyRequiresTracking => 34,
             Self::MaxSupplyExceeded => 35,
             Self::InvalidMetaData => 40,
             Self::MetaMissing => 41,
             Self::MetaNotUnique => 42,
             Self::MetaInputMissing => 43,
-            Self::MetaOutputMissing => 44,
-            Self::MetaStateMismatch => 45,
             Self::AuthorityMissing => 50,
             Self::AuthorityFailed => 51,
-            Self::UnsupportedAuthorityLocation => 52,
         }
     }
 }
@@ -80,7 +70,6 @@ impl From<TypesError> for Error {
     }
 }
 
-#[allow(unreachable_patterns)]
 impl From<SysError> for Error {
     fn from(error: SysError) -> Self {
         match error {
@@ -93,7 +82,6 @@ impl From<SysError> for Error {
             SysError::OtherEndClosed => Self::SysOtherEndClosed,
             SysError::MaxVmsSpawned => Self::SysMaxVmsSpawned,
             SysError::MaxFdsCreated => Self::SysMaxFdsCreated,
-            SysError::Unknown(_) => Self::SyscallUnknown,
             _ => Self::SyscallUnknown,
         }
     }

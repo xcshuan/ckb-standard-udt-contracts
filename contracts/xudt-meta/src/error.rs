@@ -34,9 +34,7 @@ impl Error {
     pub(crate) fn from_authority(error: ScriptError) -> Error {
         match error {
             ScriptError::AuthorityMissing => Error::AuthorityMissing,
-            ScriptError::AuthorityFailed | ScriptError::UnsupportedAuthorityLocation => {
-                Error::AuthorityFailed
-            }
+            ScriptError::AuthorityFailed => Error::AuthorityFailed,
             ScriptError::InvalidAuthority => Error::InvalidMetaData,
             ScriptError::SyscallUnknown => Error::SyscallUnknown,
             _ => Error::SyscallUnknown,

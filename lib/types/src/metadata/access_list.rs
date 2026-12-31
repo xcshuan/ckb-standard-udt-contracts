@@ -168,6 +168,28 @@ impl TryFrom<&[u8]> for AccessListShard {
     }
 }
 
+/// Validated, immutable shard bytes retained for repeated membership queries.
+pub struct AccessListProof {
+    data: Vec<u8>,
+    entries_start: usize,
+}
+
+impl AccessListProof {
+    pub fn from_bytes(data: Vec<u8>) -> Result<Self, Error> {
+        let (_, entries) = parse_shard(&data)?;
+        let entries_start = data.len() - core::mem::size_of_val(entries);
+        Ok(Self {
+            data,
+            entries_start,
+        })
+    }
+
+    pub fn contains(&self, hash: &[u8; 32]) -> bool {
+        let (entries, _) = self.data[self.entries_start..].as_chunks::<32>();
+        entries.binary_search(hash).is_ok()
+    }
+}
+
 fn parse_shard(data: &[u8]) -> Result<(AccessListRange, &[[u8; 32]]), Error> {
     let raw = generated::metadata::AccessListShardReader::from_slice(data)?;
     let range = AccessListRange {

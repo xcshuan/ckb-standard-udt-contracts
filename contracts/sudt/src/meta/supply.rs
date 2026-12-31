@@ -20,9 +20,6 @@ pub fn validate_mint(meta_type_hash: &[u8; 32]) -> Result<(), Error> {
         }
     } else {
         require_authority(current_meta.meta.mint_authority.as_ref())?;
-        if current_meta.meta.current_supply != 0 {
-            return Err(Error::MetaStateMismatch);
-        }
     }
 
     Ok(())

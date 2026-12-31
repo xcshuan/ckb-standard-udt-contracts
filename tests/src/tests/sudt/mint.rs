@@ -113,6 +113,9 @@ fn sudt_tracked_mint_updates_supply() {
             );
         } else {
             expect_tx_pass(&fixture.context, &tx);
+            let input = tx.inputs().get(0).unwrap().previous_output();
+            let redundant = tx.as_advanced_builder().cell_dep(cell_dep(input)).build();
+            expect_tx_pass(&fixture.context, &redundant);
         }
     }
 }
