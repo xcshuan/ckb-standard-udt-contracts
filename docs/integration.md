@@ -1,6 +1,6 @@
 # 合约变更与前端接入清单
 
-基线 `d6e6da01`，合约源码和独立链测试 `73e2d26`。本说明只覆盖这批合约。前端仍使用旧基线。
+基线 `d6e6da01`，合约源码和独立链测试 `e32a30a`。本说明只覆盖这批合约。前端仍使用旧基线。
 
 ## 一、部署版本和依赖
 
@@ -8,37 +8,65 @@
 
 | 程序 | CKB data hash | 测试输出 | 编译时绑定 |
 | --- | --- | --- | --- |
-| sudt | `0x9602214a1dce0ff44a77f1ee9f8a21423174775e62e9c9f4eed4d111fa6f7cce` | A[0] | 无 |
-| sudt-meta | `0x286969b65f599d9a0449b18df7e7098ffaf0bf2ab37cf830b1917b4c9824efa2` | A[1] | sudt |
+| sudt | `0xbdbaaa571b5dfc09ae88c85431530a42446cfd6fe980e87ae2027cfb42a12f10` | A[0] | 无 |
+| sudt-meta | `0xdd9f1a59cf566f68dfa783b78b5a6dc66c3369a63fc28ec3fdca330a13abda63` | A[1] | sudt |
 | always_success | `0x3b521cc4b552f109d092d8cc468a8048acb53c5952dbe769d2b2f9cf6e47f7f1` | A[2] | 已有状态锁，独立校验 |
-| xudt | `0xc9159eb915ff4b10feea6a20a8b54c46dad9153c01a51564a6a57399d4fd843f` | B[0] | access-list |
-| xudt-meta | `0x20074ba87a866c3a05ac665922d5f0461e9961469caacf8bde44f311d2b2d017` | B[1] | xudt、access-list |
-| access-list | `0xd53087a6a60bd710dfd37ff4acc73d3778dc129b765544cb5c77b30b5f1d32f4` | B[2] | 无 |
+| xudt | `0xb2dc0ab3404cd24aea5aad2ebe423b5691df25bcca59ec9a2510d12d188d0b5f` | B[0] | access-list |
+| xudt-meta | `0xbf6db360c8109ba5e88da0f33b7fa15da4d263e67015d02b1ba94fb0d795c719` | B[1] | xudt、access-list |
+| access-list | `0x6a097d920932dea7862fc76a52b0834c7a47beae611a77323fd3f28246c2d732` | B[2] | 无 |
 
-- A 为 `0xb00d3747054d095f9f4f0c26aeb004acd4925d6bf98c3a5125ef1c6b7125f382`。
-- B 为 `0xcd1c05d06358b50191eaa9f78db73e752774a40d11cbc8f43e2475e38a4478cf`。
+- A 为 `0x1a5722a86d9c44cfe4102829ea6eda2f42295fe2235ec396609fb79e89e08546`。
+- B 为 `0xc4e4b95866d9e63b741c60a0016d771700a6e3f0998414a28929f5297b258e96`。
 - Meta 的 args 仍为 32 字节 Type ID，用第一笔输入及 Meta 输出索引计算。Token 与 AccessList 的 args 均为完整 Meta type script hash。状态输出锁用表中 always_success，测试中 args 为空。普通持有人用自己的锁。
 - 组装时按执行的脚本加入代码 CellDep、输入锁依赖、实际授权和扩展依赖。只读状态另加当前 Meta 或名单证明的 live CellDep。消费 Meta 或名单输入时需要相应 type 代码及状态锁代码。不可把测试插件或 debug 专用锁当作发布依赖。
 
 ### 版本选择
 
-- [ ] 在 `chain.ts`、构建脚本、部署清单和资产缓存中支持并存的版本。以网络 genesis、Meta `hashType` 和 `codeHash` 选定整套程序、编解码器和部署。再校验实际 live cell 数据哈希、绑定参数和版本。独立本地链可以有相同 genesis，仍须核对 outpoint。未知部署拒绝签名。
-- [ ] 留存原部署及旧 9/11、10/12 字段解码器。新版严格解析 11/13 字段，固定旧样本分别为 74/86 和 78/90 字节，均被新版拒绝。不要按总字节数猜版本，不要把字段缺失解释为新版的空值。旧资产保持原 type、余额和规则，替换代码哈希会改变资产身份。无原地升级或自动迁移。需要新属性的资产须另行创建和规划迁移。
+- [ ] 在 `chain.ts`、构建脚本、部署清单和缓存中更新五个程序。用网络 genesis、Meta 的 hashType 和 codeHash 确定部署，核对每个 live outpoint、数据哈希和绑定参数。未知部署拒绝签名。
+- [ ] 本次直接采用新顺序，不要求维护旧布局的兼容分支。上次 `04fb7e8` 与本次均为 11/13 字段，但位置不同。不能按字段数、总字节数或首偏移选版本。旧资产保留原规则，不会原地升级。
 - [ ] 新版单独固定提交与 SHA-256，部署前检查 `scripts/build-contracts.sh`、`scripts/setup.ts` 中的旧提交、摘要、代码哈希、扩展测试夹具和部署缓存。不要用旧部署验证新版。
 
-## 二、供应上限
+## 二、Meta 编码和供应上限
 
-[Schema](../lib/types/src/schemas/metadata.mol) 在两种表的最后依次追加 `max_supply: Uint128Opt` 和 `admin_authority: AuthorityOpt`。sUDT 在 metadata_authority 后，xUDT 在 extensions 后。Rust 的 `Option<u128>` 表示最小单位。已有配置位和精度字节编码不变。两种 Meta 的 decimals 仅能在创建时设置。
+按 [Molecule Schema](../lib/types/src/schemas/metadata.mol) 的顺序定义字段。两张表的前七项和末四项共用，xUDT 把访问角色和扩展插在两组之间。配置与精度各一字节，后接当前供应与上限。这样可在读取长字符串前定位常用字段。此次调整不改变空表大小。
+
+| 从 0 起算的序号 | sUDT | xUDT |
+| --- | --- | --- |
+| 0–3 | config_flags, decimals, current_supply, max_supply | 同左 |
+| 4–6 | admin_authority, mint_authority, metadata_authority | 同左 |
+| 7–8 | name, symbol | access_authority, extensions |
+| 9–10 | uri, extra_data | name, symbol |
+| 11–12 | 无 | uri, extra_data |
+
+下列 CCC 编码器与 [OffCKB 脚本](../tests/offckb.cjs) 一致。`supply`、`cap`、`editor` 和 `extra` 分别对应 `current_supply`、`max_supply`、`metadata_authority` 和 `extra_data`。
 
 ```ts
 const m = ccc.mol
-const authority = m.option(m.table({ kind: m.Uint8, hash: m.Byte32, script: m.option(ccc.Script) }))
-const maxSupply = m.option(m.Uint128LE)
-const metadata = m.table({ ...fields, maxSupply, admin: authority })
-const extended = m.table({ ...fields, access: authority, extensions, maxSupply, admin: authority })
+const auth = m.option(m.table({ kind: m.Uint8, hash: m.Byte32, script: m.option(ccc.Script) }))
+const common = {
+  flags: m.Uint8,
+  decimals: m.Uint8,
+  supply: m.Uint128LE,
+  cap: m.option(m.Uint128LE),
+  admin: auth,
+  mint: auth,
+  editor: auth,
+}
+const display = { name: m.Bytes, symbol: m.Bytes, uri: m.Bytes, extra: m.Bytes }
+const codecs = {
+  sudt: m.table({ ...common, ...display }),
+  xudt: m.table({
+    ...common,
+    access: auth,
+    extensions: m.vector(m.table({ kind: m.Uint8, script: ccc.Script })),
+    ...display,
+  }),
+}
 ```
 
-其中 `fields` 是原来的九个字段，`extensions` 沿用原向量编码。空 option 依然占用一个表偏移，字段数和首偏移分别为 11/48、13/56。两者最小表长为 82、94 字节。相对原始基线两个空字段多 8 字节。非空 maxSupply 再加 16 字节，InputLock 管理员再加 49 字节。重新计算所有偏移与 Cell capacity。
+字段数和首偏移分别为 11/48、13/56。最小表长分别为 82、94 字节。空 option 保留表偏移，非空 cap 增加 16 字节，InputLock 角色各增加 49 字节。按序列化结果计算 Cell capacity。
+
+可用以下样例校验编码。空表与生成绑定中的默认字节逐字节一致。设 `flags=1`、`decimals=8`、`supply=0n`、`cap=100n`，展示字段均为空字节，扩展为空向量。仅设置一个 InputLock Admin 的 sUDT 为 147 字节。另设一个 InputLock Access 的 xUDT 为 208 字节。
 
 | 值 | max_supply 字段的完整 payload |
 | --- | --- |
@@ -46,7 +74,7 @@ const extended = m.table({ ...fields, access: authority, extensions, maxSupply, 
 | `0n` 禁止正发行 | `0x00000000000000000000000000000000` |
 | `100n` | `0x64000000000000000000000000000000` |
 
-- [ ] 创建时允许 `decimals` 取 0 至 255。后续所有操作从输入 Meta 原样复制精度，预览和签名前检查一致，编辑页面只读。之前的 `cbde9f7` 与 `600ab5c` 同为 10/12 字段，前者允许改精度、后者禁止，须通过代码哈希区分。旧资产不会自动获得新约束。
+- [ ] 创建时允许 `decimals` 取 0 至 255。后续所有操作从输入 Meta 原样复制精度，预览和签名前检查一致，编辑页面只读。
 - [ ] 给 `protocol.ts` 的 Meta、创建表单、校验、预览和序列化增加可选上限。区分空白与 0，使用 `!== undefined` 判断。数量换算用十进制字符串与 BigInt，限制在 0 至 2^128−1。现有正数解析器不接受 0，需要单独处理。JSON 使用十进制字符串。更新资料、权限、名单或暂停状态时原样保留该字段，禁止编辑或移除。
 - [ ] 只有 tracked（flags bit 0）可设上限。untracked 的 current_supply 仍须为 0。创建时校验同笔绑定 token 输出总和，后续按输出总和减输入总和更新 Meta。保持原授权、差额和溢出检查。创建后的 tracked 增发、协议减供须消费当前 Meta，输出新 Meta 并通过 mint_authority。
 - [ ] 可增发量为 `max_supply - current_supply`。上限 100、已发 100 时增发 1 失败。协议减供 10 后可再发 10。持有人不消费 Meta 自行销毁 10 时仍记录 100，增发 1 仍失败。不要用存活余额推算额度。自行销毁可能使记录供应长期非零，进而影响要求零供应的 Meta 回收。
@@ -63,12 +91,16 @@ const extended = m.table({ ...fields, access: authority, extensions, maxSupply, 
 | 两个 Meta | 53 | 禁止清空已有 Admin |
 | access-list | 60 / 61 | 单片数据无效 / 分片集合或覆盖无效 |
 | xudt-meta | 60 / 61 | 缺少合法全域名单 / 模式切换混入同资产 token |
+| xudt | 45 | Meta 状态不匹配，暂停时转账或增发会触发 |
 | xudt | 60 / 61 | 证明数据或顺序错误、黑名单缺证明 / 访问被拒、白名单缺证明 |
 
 ### 权限与交接
 
 - [ ] 创建表单增加 Admin，编码沿用其他权限的可选描述符。InputLock 示例为 `{ kind: 0, hash: owner.hash() }`，使用完整锁脚本哈希。无 Admin 时确认角色永久固定且不可回收 Meta。此时 xUDT 禁止设置 Access、暂停或启用名单。
-- [ ] 按[角色权限表](authority-design.md)更新 `permission()`、`authorization()` 和交易构建器。Mint 仅负责后续增发和 tracked 协议减供，移除对其他操作的回退。更新资料需要 Metadata。修改权限、扩展、名单模式、恢复、原样重建及回收 Meta 用 Admin。暂停可用 Admin 或 Access。不要添加永久停发位。
+- [ ] 按[角色权限表](authority-design.md)更新 `permission()`、`authorization()` 和交易构建器。Mint 仅负责后续增发和 tracked 协议减供，移除对其他操作的回退。更新资料需要 Metadata。任免角色、修改扩展、原样重建及回收 Meta 用 Admin。不要添加永久停发位。
+- [ ] 启用、停用、切换黑白名单、增删条目、拆分、合并、暂停、恢复一律由 Access 授权。Admin 和 Mint 均不提供替代授权。创建时若初始暂停或启用名单，使用输出 Access 的证明。创建时仅预设 Access 且名单关闭、未暂停，无须 Access 参与。
+- [ ] 启停、切换、暂停及恢复消费当前 Meta，复制未改字段。bit 1 表示启用名单，bit 2 表示白名单，关闭名单同时清除这两位。bit 3 独立表示暂停。tracked 无名单的暂停和恢复示例为 `0x01 → 0x09 → 0x01`。仅暂停或恢复不要求搬动名单分片。
+- [ ] Access 为空时隐藏访问控制业务操作，保留 Admin 任命入口。撤销不会自动解除暂停或关闭名单。若 Access 丢失，先单独任命新 Access，等待确认后用新角色恢复。仅当整枚零供应资产连同 Meta 一并回收时由 Admin 消费全域分片。
 - [ ] 交接只改 Admin，使用旧 Admin 授权，无须接收方共同证明。独立展示新管理员地址、锁脚本与哈希，并提示填错可能无法恢复。旧管理员持有的其他角色不会自动变更。业务角色可清空后重新任命，撤销 Mint 时显示“当前无法增发和协议减供”。
 - [ ] 组合操作分别按输入角色检查。在同一笔中授予角色不能用该新角色通过检查。推荐分笔任命、等待确认后刷新 live Meta 和权限。签名前显示状态 Cell 容量差额和 CKB 去向，授权更新没有新增容量保护。
 
@@ -101,17 +133,17 @@ const hash32 = (n: bigint) => "0x" + n.toString(16).padStart(64, "0")
 
 | 操作 | 交易字节 | cycles |
 | --- | ---: | ---: |
-| 仅拆左侧至 17 位，全域共 18 片 | 4,930 | 1,914,288 |
-| 两份 CellDep 跨片转账 | 1,074 | 1,773,938 |
-| 跨片协议减供 / 再增发 | 1,512 / 1,512 | 1,886,142 / 1,904,498 |
-| 启用 257 片 | 74,476 | 8,762,063 |
-| 黑转白 257 片 | 85,784 | 14,618,127 |
-| 关闭 257 片 | 12,282 | 7,764,494 |
-| 回收零供应 Meta 和 257 片 | 11,960 | 6,160,115 |
-| 4096 条无损拆分 | 132,160 | 3,050,372 |
-| 4096 条无损合并 | 131,950 | 3,034,410 |
+| 仅拆左侧至 17 位，全域共 18 片 | 4,930 | 1,945,837 |
+| 两份 CellDep 跨片转账 | 1,074 | 1,779,536 |
+| 跨片协议减供 / 再增发 | 1,512 / 1,512 | 1,898,603 / 1,884,191 |
+| 启用 257 片 | 74,476 | 8,757,876 |
+| 黑转白 257 片 | 85,784 | 14,613,968 |
+| 关闭 257 片 | 12,282 | 7,733,654 |
+| 回收零供应 Meta 和 257 片 | 11,960 | 6,161,271 |
+| 4096 条无损拆分 | 132,160 | 3,055,101 |
+| 4096 条无损合并 | 131,950 | 3,058,529 |
 
-[调试测试](../tests/src/tests/access_list/scale.rs) 使用 ckb-testtool 的 debug 锁和模拟输入，不含真实签名和节点交易池检查。17、64、257 片模式切换分别为 6,150 / 21,660 / 85,350 字节，7,092,853 / 21,621,028 / 81,309,217 cycles。16 个输入各 2560 条的关闭测试共读 40,960 条，交易仅 1,244 字节但耗费 292,859,954 debug cycles。不得用 debug 成本预测 release 费用。
+[调试测试](../tests/src/tests/access_list/scale.rs) 使用 ckb-testtool 的 debug 锁和模拟输入，不含真实签名和节点交易池检查。17、64、257 片模式切换分别为 6,199 / 21,709 / 85,399 字节，7,218,427 / 21,746,602 / 81,434,791 cycles。16 个输入各 2560 条的关闭测试共读 40,960 条，交易仅 1,293 字节但耗费 292,985,573 debug cycles。不得用 debug 成本预测 release 费用。
 
 **内存与交易大小**。每片原始数据为 `80 + 32 × 条目数` 字节，满片 131,152 字节。密集输入测试的条目总量 1,310,720 字节超过 access-list 配置的 1,258,306 字节动态堆。逐片加载和借用解析后不保留历史条目，累计区间大小固定。xudt-meta 只读匹配分片的前 80 字节，条目由 access-list 验证。xudt 保留与证明片数成比例的索引、两片缓存及 64 个锁一批的查证逻辑。以上是缓冲区分析与工作负载实测，未采集分配器峰值。
 
@@ -135,7 +167,7 @@ cargo fmt --all -- --check
 make clippy
 ```
 
-共享库分别通过 18、23 项，集成测试通过 227 项。全仓 Clippy 在未改动的 `tests/plugins/dl-allow/src/main.rs:27` 因 `clippy::not_unsafe_ptr_arg_deref` 失败。排除该测试插件执行 `make clippy CARGO_ARGS="--workspace --exclude dl-allow"` 通过，仍有生成绑定等警告。
+共享库分别通过 19、23 项，集成测试 230 项在默认并发和单线程下均通过。全仓 Clippy 在未改动的 `tests/plugins/dl-allow/src/main.rs:27` 因 `clippy::not_unsafe_ptr_arg_deref` 失败。排除该测试插件执行 `make clippy CARGO_ARGS="--workspace --exclude dl-allow"` 通过，仍有生成绑定等警告。
 
 本次在固定镜像 `docker.io/cryptape/llvm-n-rust@sha256:bafaf76d4f342a69b8691c08e77a330b7740631f3d1d9c9bee4ead521b29ee55` 上执行 `./scripts/reproducible_build_docker --update`。审核五个程序的校验变更后，另一干净目录用相同 Git 归档和生成的校验文件独立执行 `./scripts/reproducible_build_docker`，五项均 OK。复验已提交版本只运行后者。脚本仍需 Rust 和 Cargo 依赖源。
 
@@ -149,11 +181,18 @@ node tests/offckb.cjs
 
 测试用 OffCKB 内置 devnet 模板、创世配置和测试账户，直接启动缓存的 CKB，使用 `build/offckb-*` 新目录及本机 19141/19142/19143 端口。仅在新副本开启 IntegrationTest RPC 出块，校验创世块、发布文件及锁哈希，再部署并读取 live cell。结束后停止专用节点。无需启动或重置原 OffCKB 链。
 
-本次 37 笔交易确认，18 笔按预期拒绝。两种资产均完成单方交接、撤下和恢复 Mint、交回 Admin、再发行。各拒绝 8 笔，包括修改精度（37）、两次超限（35）、旧管理员尝试转回和仅凭 Admin 增发（51）、清空 Admin（53）、撤权后增发和同笔任命再增发（50）。白名单另拒绝缺证明（61）和逆序（60）各一次。测试中白名单拆合保留原条目，恢复后再次转账。以下交易哈希仅用于核对本次本地记录。
+本次 41 笔交易确认，28 笔按预期拒绝。两种资产均完成单方交接、撤下和恢复 Mint、交回 Admin、再发行。两种资产合计拒绝 16 笔精度、上限和角色越权交易。白名单缺证明（61）和逆序（60）各拒绝一次。
 
-- sudt rotate to Bob `0xa399caaf2e090af1919739f27862bf81f32c79de23ee38991508b26036e3c7aa`
-- xudt rotate to Bob `0x86b8f923294cee56751af94a4db94e133e855044512d11ca594e1bbbe666ed1e`
-- xudt restore mint `0x061961ecf2b1534aa783a65922a0b2f394652d5df97b33f0b0c83fea0b16a9a3`
-- 跨片转账 `0xe953927435dc0394065f171c9c1b3a600a2b9d91838db9b212b4e86d2a10d560`
-- 257 片切换 `0x3092c68f2d3882ff808260be3f31c38eba33cac1402aa61187be68d7cc3e8090`
-- 257 片回收 `0x127199b566c7e6f22981c61e7b7982b17408a6f14aa45ffe4f56d87ab7dcf06d`
+xUDT 中 Alice 持有 Admin 和 Mint，Bob 持有 Access。Bob 单独完成暂停、恢复、启停、拆合、黑转白以及建币时启用 257 片。Alice 仅凭管理和供应权限尝试暂停、恢复、同笔改派并恢复、启用、拆分、切换、关闭均失败（51）。另拒绝暂停中转账（45）、已撤销的 Access 恢复（50）以及 Bob 回收 Meta（51）。Alice 重新任命后 Bob 可以恢复，恢复后跨片转账成功。Alice 在最后单独回收另一资产的零供应 Meta 和全部 257 片。
+
+以下交易哈希仅用于核对本次本地记录。
+
+- sudt rotate to Bob `0xfe40530c2db9830555ee31feb9226e2a23a9bd282e7f72b98721b4850f221844`
+- xudt rotate to Bob `0x135586cd358e7e107eed851f152688576632cd9abcde9e5ed348e9385e916fa6`
+- xudt restore mint `0xd5007623a7ebf48e7f70af89e4bd3e4820c005f27d8b6beaeb82f3f634e822b2`
+- Access 暂停 `0xa49c7704114707a73ecdb237f9e07aca484895b6e3a63d1f942fb8319551f58c`
+- Admin 重新任命 Access `0xd5076308ff58c594fa0e7e9285c0d0cdf46a8e013322c7e642022fb1d52fcad3`
+- Access 恢复 `0xf6835cda6eefb1b96455892cc133ccb78c85cc79884e8b505701c81db1cd227c`
+- 跨片转账 `0x213a022467fd6cfbc93976b3380ba111b0fd59d0f7018de9f54dc4e39e198c77`
+- 257 片切换 `0xa46231c436be95d3f96bdf9cc662872a5c22203272554d30bbdcc6a7dd9aa1a5`
+- 257 片回收 `0xc0459c49bbb1539da749eb700ae694dc4743f4b5c6ec25c45edbeb803323a921`
