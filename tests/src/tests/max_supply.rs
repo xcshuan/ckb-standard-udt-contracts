@@ -1,4 +1,4 @@
-use crate::{fixtures::*, metadata_builders::*, test_helpers::*};
+use crate::{assertions::*, test_helpers::*};
 use ckb_testtool::{
     ckb_types::{bytes::Bytes, core::TransactionBuilder, packed::CellInput, prelude::*},
     context::Context,
@@ -32,7 +32,7 @@ fn data(token: &str, state: Supply, flags: u8, authority: [u8; 32]) -> Bytes {
             .to_vec()
             .into()
     } else {
-        let base = build_xudt_meta_bytes(flags, state.0, mint, None, None, vec![]);
+        let base = xudt_meta_data_with_authorities(flags, state.0, mint, None, None, vec![]);
         raw::XudtMeta::from_slice(&base)
             .unwrap()
             .as_builder()
@@ -50,7 +50,7 @@ fn verify(
     amounts: (u128, u128),
     flags: u8,
     authorized: bool,
-    error: Option<&str>,
+    error: Option<i8>,
 ) {
     for name in ["sudt", "xudt"] {
         let mut ctx = Context::default();
@@ -129,25 +129,11 @@ fn create_and_initial_issue() {
             (0, amount),
             CONFIG_SUPPLY_TRACKED,
             true,
-            Some("error code 35"),
+            Some(35),
         );
     }
-    verify(
-        None,
-        Supply(0, Some(0)),
-        (0, 0),
-        0,
-        true,
-        Some("error code 34"),
-    );
-    verify(
-        None,
-        FULL,
-        (0, 99),
-        CONFIG_SUPPLY_TRACKED,
-        true,
-        Some("error code 31"),
-    );
+    verify(None, Supply(0, Some(0)), (0, 0), 0, true, Some(34));
+    verify(None, FULL, (0, 99), CONFIG_SUPPLY_TRACKED, true, Some(31));
 }
 
 #[test]
@@ -165,7 +151,7 @@ fn immutable_even_for_issuer() {
             (0, 0),
             CONFIG_SUPPLY_TRACKED,
             true,
-            Some("error code 36"),
+            Some(36),
         );
     }
 }
@@ -195,7 +181,7 @@ fn burn_releases_headroom_and_remint_still_needs_authorization() {
         (0, 10),
         CONFIG_SUPPLY_TRACKED,
         false,
-        Some("error code 51"),
+        Some(51),
     );
     verify(
         Some(reduced),
@@ -203,7 +189,7 @@ fn burn_releases_headroom_and_remint_still_needs_authorization() {
         (0, 9),
         CONFIG_SUPPLY_TRACKED,
         true,
-        Some("error code 31"),
+        Some(31),
     );
     verify(
         Some(FULL),
@@ -211,7 +197,7 @@ fn burn_releases_headroom_and_remint_still_needs_authorization() {
         (0, 1),
         CONFIG_SUPPLY_TRACKED,
         true,
-        Some("error code 35"),
+        Some(35),
     );
     let max = Supply(u128::MAX, Some(u128::MAX));
     verify(
@@ -220,7 +206,7 @@ fn burn_releases_headroom_and_remint_still_needs_authorization() {
         (0, 1),
         CONFIG_SUPPLY_TRACKED,
         true,
-        Some("error code 31"),
+        Some(31),
     );
 }
 
@@ -271,6 +257,6 @@ fn holder_destruction_does_not_release_headroom() {
                 .output_data(udt_amount_bytes(1).pack())
                 .build(),
         );
-        expect_tx_fail_with_code(&ctx, &mint, "error code 35");
+        expect_tx_fail_with_code(&ctx, &mint, 35);
     }
 }

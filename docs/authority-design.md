@@ -61,4 +61,4 @@ xUDT 持有人可单独回收零数量 Cell，即使 Meta 已回收。此时同�
 
 状态锁使用允许的 always-success。满足链上容量规则后，交易构造者可自行安排状态容量、找零和手续费。预览应分别展示 Meta 和分片的输入输出容量、释放的 CKB、接收锁和手续费。普通业务操作员有能力影响所消费状态 Cell 的剩余容量。合约不指定释放容量的接收方。
 
-实现见 [sUDT Meta](../contracts/sudt-meta/src/update.rs)、[xUDT Meta](../contracts/xudt-meta/src/update.rs)、[创建检查](../contracts/xudt-meta/src/state.rs)、[名单授权](../contracts/access-list/src/entry.rs) 和[验证器](../lib/script-utils/src/authority.rs)。[独立链测试](../tests/offckb.cjs) 分别用两个账户验证转交、拒绝越权、撤销和恢复 Mint、Admin 全局暂停和恢复、Access 名单操作及双向越权拒绝，还覆盖放弃 Admin、保留业务角色、无 Admin 创建活跃名单、各角色自行交接和放弃、空缺不可恢复及回收受限。
+实现见 [sUDT Meta](../contracts/sudt-meta/src/lifecycle.rs)、[xUDT Meta](../contracts/xudt-meta/src/lifecycle.rs)、[名单授权](../contracts/access-list/src/entry.rs) 和[验证器](../lib/script-utils/src/authority.rs)。[独立链测试](../tests/offckb.cjs) 分别用两个账户验证转交、拒绝越权、撤销和恢复 Mint、Admin 全局暂停和恢复、Access 名单操作及双向越权拒绝，还覆盖放弃 Admin、保留业务角色、无 Admin 创建活跃名单、各角色自行交接和放弃、空缺不可恢复及回收受限。

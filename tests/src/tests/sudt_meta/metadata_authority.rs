@@ -14,14 +14,14 @@ fn sudt_meta_update_metadata_change_requires_metadata_authority() {
         ),
     );
 
-    expect_tx_fail_with_code(&context, &tx, "error code 50");
+    expect_tx_fail_with_code(&context, &tx, 50);
 }
 
 #[test]
 fn sudt_meta_update_rejects_duplicate_output_meta_cells() {
     let (context, tx) = update_meta_tx_with_duplicate_outputs();
 
-    expect_tx_fail_with_code(&context, &tx, "error code 21");
+    expect_tx_fail_with_code(&context, &tx, 21);
 }
 
 #[test]
@@ -51,7 +51,7 @@ fn sudt_meta_rejects_noop_update_without_authority() {
         .build();
     let tx = context.complete_tx(tx);
 
-    expect_tx_fail_with_code(&context, &tx, "error code 50");
+    expect_tx_fail_with_code(&context, &tx, 50);
 }
 
 #[test]
@@ -105,7 +105,7 @@ fn sudt_meta_mint_authority_cannot_update_metadata() {
         )
     });
 
-    expect_tx_fail_with_code(&context, &tx, "error code 50");
+    expect_tx_fail_with_code(&context, &tx, 50);
 }
 
 #[test]
@@ -137,7 +137,7 @@ fn sudt_meta_mint_authority_cannot_bypass_broken_metadata_authority() {
         )
     });
 
-    expect_tx_fail_with_code(&context, &tx, "error code 51");
+    expect_tx_fail_with_code(&context, &tx, 51);
 }
 
 #[test]
@@ -166,7 +166,7 @@ fn sudt_meta_rejects_non_whitelisted_output_lock() {
         )
     });
 
-    expect_tx_fail_with_code(&context, &tx, "error code 20");
+    expect_tx_fail_with_code(&context, &tx, 20);
 }
 
 #[test]
@@ -196,7 +196,7 @@ fn sudt_meta_rejects_data_hash_type_output_lock() {
         )
     });
 
-    expect_tx_fail_with_code(&context, &tx, "error code 20");
+    expect_tx_fail_with_code(&context, &tx, 20);
 }
 
 #[test]
@@ -215,7 +215,7 @@ fn sudt_meta_update_rejects_metadata_authority_recreation() {
         )
     });
 
-    expect_tx_fail_with_code(&context, &tx, "error code 50");
+    expect_tx_fail_with_code(&context, &tx, 50);
 }
 
 #[test]
@@ -241,7 +241,7 @@ fn sudt_meta_decimals_are_immutable_even_for_authorized_edits() {
                 if decimals == 8 {
                     expect_tx_pass(&context, &tx);
                 } else {
-                    expect_tx_fail_with_code(&context, &tx, "error code 37");
+                    expect_tx_fail_with_code(&context, &tx, 37);
                 }
             }
         }
@@ -258,7 +258,7 @@ fn sudt_mint_cannot_assign_an_absent_editor() {
             build_sudt_meta_bytes(0, 0, mint, editor),
         )
     });
-    expect_tx_fail_with_code(&context, &tx, "error code 50");
+    expect_tx_fail_with_code(&context, &tx, 50);
 }
 
 #[test]
@@ -283,7 +283,7 @@ fn sudt_business_roles_can_transfer_or_clear_only_without_admin() {
                     )
                 });
                 if governed {
-                    expect_tx_fail_with_code(&context, &tx, "error code 51");
+                    expect_tx_fail_with_code(&context, &tx, 51);
                 } else {
                     expect_tx_pass(&context, &tx);
                 }
@@ -296,10 +296,10 @@ fn sudt_business_roles_can_transfer_or_clear_only_without_admin() {
 fn sudt_admin_changes_use_only_the_input_admin() {
     for (before, after, err) in [
         (1, 2, None),
-        (2, 1, Some("error code 51")),
-        (0, 1, Some("error code 50")),
+        (2, 1, Some(51)),
+        (0, 1, Some(50)),
         (1, 0, None),
-        (2, 0, Some("error code 51")),
+        (2, 0, Some(51)),
         (1, 1, None),
     ] {
         let (context, tx) = update_meta_tx_with_data(|lock_hash, _| {
@@ -337,7 +337,7 @@ fn sudt_admin_can_reappoint_mint_but_cannot_use_new_editor_in_same_tx() {
             (input.into(), meta.to_bytes().unwrap().into())
         });
         if edit {
-            expect_tx_fail_with_code(&context, &tx, "error code 50");
+            expect_tx_fail_with_code(&context, &tx, 50);
         } else {
             expect_tx_pass(&context, &tx);
         }
@@ -355,7 +355,7 @@ fn sudt_mint_alone_cannot_destroy_or_rebuild_meta() {
         )
     };
     let (context, tx) = destroy_meta_tx_with_data(data);
-    expect_tx_fail_with_code(&context, &tx, "error code 50");
+    expect_tx_fail_with_code(&context, &tx, 50);
     let (context, tx) = update_meta_tx_with_data(|hash, _| (data(hash), data(hash)));
-    expect_tx_fail_with_code(&context, &tx, "error code 50");
+    expect_tx_fail_with_code(&context, &tx, 50);
 }

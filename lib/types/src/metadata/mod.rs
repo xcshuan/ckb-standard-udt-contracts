@@ -1,11 +1,11 @@
+use ckb::{core::ScriptHashType, packed::Script};
 #[cfg(feature = "no-std")]
-use ckb_std::ckb_types::{core::ScriptHashType, packed::Script};
+use ckb_std::ckb_types as ckb;
 #[cfg(all(feature = "std", not(feature = "no-std")))]
-use ckb_types::{core::ScriptHashType, packed::Script};
+use ckb_types as ckb;
 
 mod access_list;
 mod authority;
-mod codec;
 mod config;
 mod extension;
 mod token;
@@ -17,7 +17,7 @@ pub use access_list::{AccessListProof, AccessListRange, AccessListShard};
 pub use authority::{Authority, AuthorityType};
 pub use config::{
     access_enabled, is_supply_tracked, paused, validate_sudt_config, validate_xudt_config,
-    whitelist_mode, CONFIG_ACCESS_ENABLED, CONFIG_ACCESS_WHITELIST, CONFIG_PAUSED,
+    whitelist_mode, AccessMode, CONFIG_ACCESS_ENABLED, CONFIG_ACCESS_WHITELIST, CONFIG_PAUSED,
     CONFIG_SUPPLY_TRACKED, MAX_ACCESSLIST_ENTRIES, MAX_EXTENSIONS, MAX_METADATA_EXTRA_DATA_BYTES,
     MAX_METADATA_NAME_BYTES, MAX_METADATA_SYMBOL_BYTES, MAX_METADATA_URI_BYTES,
     SUDT_ALLOWED_CONFIG_MASK, XUDT_ALLOWED_CONFIG_MASK,

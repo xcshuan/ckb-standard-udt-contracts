@@ -1,18 +1,16 @@
+use super::ckb::{packed::Script, prelude::*};
 use crate::molecule::prelude::{Builder, Entity, Reader};
-#[cfg(feature = "no-std")]
-use ckb_std::ckb_types::{packed::Script, prelude::*};
-#[cfg(all(feature = "std", not(feature = "no-std")))]
-use ckb_types::{packed::Script, prelude::*};
 
 use crate::{error::Error, generated};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
 pub enum AuthorityType {
-    InputLock,
-    InputType,
-    OutputType,
-    DynamicLinking,
-    Spawn,
+    InputLock = 0,
+    InputType = 1,
+    OutputType = 2,
+    DynamicLinking = 3,
+    Spawn = 4,
 }
 
 impl TryFrom<u8> for AuthorityType {
@@ -31,14 +29,8 @@ impl TryFrom<u8> for AuthorityType {
 }
 
 impl From<AuthorityType> for u8 {
-    fn from(authority_type: AuthorityType) -> Self {
-        match authority_type {
-            AuthorityType::InputLock => 0,
-            AuthorityType::InputType => 1,
-            AuthorityType::OutputType => 2,
-            AuthorityType::DynamicLinking => 3,
-            AuthorityType::Spawn => 4,
-        }
+    fn from(value: AuthorityType) -> Self {
+        value as u8
     }
 }
 
@@ -70,13 +62,13 @@ impl Authority {
     }
 }
 
-pub(crate) fn unpack_authority_opt(
+pub(super) fn unpack_authority_opt(
     opt: generated::metadata::AuthorityOptReader<'_>,
 ) -> Result<Option<Authority>, Error> {
     opt.to_opt().map(unpack_authority).transpose()
 }
 
-pub(crate) fn unpack_authority(
+fn unpack_authority(
     authority: generated::metadata::AuthorityReader<'_>,
 ) -> Result<Authority, Error> {
     let parsed = Authority {
@@ -92,20 +84,15 @@ pub(crate) fn unpack_authority(
     Ok(parsed)
 }
 
-pub(crate) fn pack_authority_opt(
+pub(super) fn pack_authority_opt(
     authority: &Option<Authority>,
 ) -> Result<generated::metadata::AuthorityOpt, Error> {
     Ok(generated::metadata::AuthorityOpt::new_builder()
-        .set(match authority {
-            Some(authority) => Some(pack_authority(authority)?),
-            None => None,
-        })
+        .set(authority.as_ref().map(pack_authority).transpose()?)
         .build())
 }
 
-pub(crate) fn pack_authority(
-    authority: &Authority,
-) -> Result<generated::metadata::Authority, Error> {
+fn pack_authority(authority: &Authority) -> Result<generated::metadata::Authority, Error> {
     authority.validate()?;
     let script_opt = generated::blockchain::ScriptOpt::new_builder()
         .set(
@@ -119,9 +106,7 @@ pub(crate) fn pack_authority(
 
     Ok(generated::metadata::Authority::new_builder()
         .authority_type(u8::from(authority.authority_type).into())
-        .script_hash(generated::blockchain::Byte32::from_slice(
-            &authority.script_hash,
-        )?)
+        .script_hash(authority.script_hash.into())
         .script(script_opt)
         .build())
 }

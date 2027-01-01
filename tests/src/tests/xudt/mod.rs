@@ -1,19 +1,13 @@
 use crate::{
-    fixtures::{
-        cell_dep, cell_dep_for_script, create_funding_input, create_typed_cell,
-        expect_tx_fail_with_code, expect_tx_pass, normal_output, typed_output,
-    },
-    metadata_builders::{
-        dynamic_linking_authority, input_lock_authority, script_hash, spawn_authority,
-        udt_amount_bytes, DeployedScript,
-    },
+    assertions::{expect_tx_fail_with_code, expect_tx_pass},
     test_helpers::{
-        access_list_script, always_success_lock, calculate_type_id, custom_shard,
-        deploy_data2_script, deploy_data_script, exact_shard, full_domain_shard,
-        non_whitelisted_lock, xudt_meta_data, xudt_meta_data_with_authorities,
-        xudt_meta_script as meta_script, xudt_script,
+        access_list_script, always_success_lock, calculate_type_id, cell_dep, cell_dep_for_script,
+        create_funding_input, create_typed_cell, custom_shard, deploy_data2_script,
+        deploy_type_hash_dynamic_library, dynamic_linking_authority, exact_shard,
+        full_domain_shard, input_lock_authority, non_whitelisted_lock, normal_output, typed_output,
+        udt_amount_bytes, xudt_meta_data, xudt_meta_data_with_authorities,
+        xudt_meta_script as meta_script, xudt_script, AuthorityPlugin, DeployedScript,
     },
-    Loader,
 };
 use ckb_testtool::{
     ckb_types::{
@@ -32,6 +26,7 @@ mod access;
 mod burn;
 mod lifecycle;
 mod mint;
+mod proofs;
 
 struct XudtFixture {
     context: Context,

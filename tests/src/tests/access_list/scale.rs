@@ -94,11 +94,7 @@ fn mixed_depth_global_operations_require_the_full_partition() {
         global(BLACK, Some(CONFIG_SUPPLY_TRACKED), partial, &[]),
         global(WHITE, None, partial, &[]),
     ] {
-        crate::fixtures::expect_tx_fail_with_any_code(
-            &case.context,
-            &case.tx,
-            &["error code 60", "error code 61"],
-        );
+        crate::assertions::expect_tx_fail_with_any_code(&case.context, &case.tx, &[60, 61]);
     }
 }
 

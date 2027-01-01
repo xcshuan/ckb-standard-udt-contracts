@@ -1,16 +1,27 @@
-use crate::metadata_builders::build_access_list_shard_bytes;
 use ckb_testtool::ckb_types::bytes::Bytes;
+use standard_udt_types::generated::{blockchain, metadata};
+use standard_udt_types::molecule::prelude::{Builder, Entity};
 
 pub fn full_domain_shard(entries: Vec<[u8; 32]>) -> Bytes {
-    build_access_list_shard_bytes([0u8; 32], [0xffu8; 32], entries)
+    custom_shard([0u8; 32], [0xffu8; 32], entries)
 }
 
 pub fn empty_full_domain_shard() -> Bytes {
     full_domain_shard(Vec::new())
 }
 
+// Build the wire bytes directly so negative tests can supply invalid ranges or entries.
 pub fn custom_shard(start: [u8; 32], end: [u8; 32], entries: Vec<[u8; 32]>) -> Bytes {
-    build_access_list_shard_bytes(start, end, entries)
+    let entries = entries.into_iter().map(blockchain::Byte32::from).collect();
+    let range = metadata::AccessListRange::new_builder()
+        .start(start.into())
+        .end(end.into())
+        .build();
+    let shard = metadata::AccessListShard::new_builder()
+        .range(range)
+        .entries(blockchain::Byte32Vec::new_builder().set(entries).build())
+        .build();
+    Bytes::from(shard.as_slice().to_vec())
 }
 
 pub fn exact_shard(lock_hash: [u8; 32], entries: Vec<[u8; 32]>) -> Bytes {
@@ -26,7 +37,7 @@ pub fn suffix_shard(start_last: u8, end_last: u8, entries: Vec<[u8; 32]>) -> Byt
     let mut end = [0xffu8; 32];
     start[31] = start_last;
     end[31] = end_last;
-    build_access_list_shard_bytes(start, end, entries)
+    custom_shard(start, end, entries)
 }
 
 pub fn bounded_suffix_shard(start_last: u8, end_last: u8, entries: Vec<[u8; 32]>) -> Bytes {
@@ -34,13 +45,13 @@ pub fn bounded_suffix_shard(start_last: u8, end_last: u8, entries: Vec<[u8; 32]>
     let mut end = [0u8; 32];
     start[31] = start_last;
     end[31] = end_last;
-    build_access_list_shard_bytes(start, end, entries)
+    custom_shard(start, end, entries)
 }
 
 pub fn tail_suffix_shard(start_last: u8, entries: Vec<[u8; 32]>) -> Bytes {
     let mut start = [0u8; 32];
     start[31] = start_last;
-    build_access_list_shard_bytes(start, [0xffu8; 32], entries)
+    custom_shard(start, [0xffu8; 32], entries)
 }
 
 pub fn prefix_start(first: u8) -> [u8; 32] {

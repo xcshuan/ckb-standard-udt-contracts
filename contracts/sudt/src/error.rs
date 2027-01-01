@@ -1,72 +1,36 @@
 use ckb_std::error::SysError;
+use standard_udt_script_utils::{error::ScriptError, meta::MetaError};
 use standard_udt_types::error::Error as TypesError;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(i8)]
 pub enum Error {
-    SysIndexOutOfBound,
-    SysItemMissing,
-    SysLengthNotEnough,
-    SysEncoding,
-    SysWaitFailure,
-    SysInvalidFd,
-    SysOtherEndClosed,
-    SysMaxVmsSpawned,
-    SysMaxFdsCreated,
-    SyscallUnknown,
-    InvalidArgs,
-    AmountEncoding,
-    AmountOverflow,
-    MaxSupplyRequiresTracking,
-    MaxSupplyExceeded,
-    InvalidMetaData,
-    MetaMissing,
-    MetaNotUnique,
-    MetaInputMissing,
-    AuthorityMissing,
-    AuthorityFailed,
-}
-
-impl Error {
-    pub const fn code(self) -> i8 {
-        match self {
-            Self::SysIndexOutOfBound => 1,
-            Self::SysItemMissing => 2,
-            Self::SysLengthNotEnough => 3,
-            Self::SysEncoding => 4,
-            Self::SysWaitFailure => 5,
-            Self::SysInvalidFd => 6,
-            Self::SysOtherEndClosed => 7,
-            Self::SysMaxVmsSpawned => 8,
-            Self::SysMaxFdsCreated => 9,
-            Self::SyscallUnknown => 10,
-            Self::InvalidArgs => 20,
-            Self::AmountEncoding => 30,
-            Self::AmountOverflow => 31,
-            Self::MaxSupplyRequiresTracking => 34,
-            Self::MaxSupplyExceeded => 35,
-            Self::InvalidMetaData => 40,
-            Self::MetaMissing => 41,
-            Self::MetaNotUnique => 42,
-            Self::MetaInputMissing => 43,
-            Self::AuthorityMissing => 50,
-            Self::AuthorityFailed => 51,
-        }
-    }
+    SysIndexOutOfBound = 1,
+    SysItemMissing = 2,
+    SysLengthNotEnough = 3,
+    SysEncoding = 4,
+    SysWaitFailure = 5,
+    SysInvalidFd = 6,
+    SysOtherEndClosed = 7,
+    SysMaxVmsSpawned = 8,
+    SysMaxFdsCreated = 9,
+    SyscallUnknown = 10,
+    InvalidArgs = 20,
+    AmountEncoding = 30,
+    AmountOverflow = 31,
+    MaxSupplyRequiresTracking = 34,
+    MaxSupplyExceeded = 35,
+    InvalidMetaData = 40,
+    MetaMissing = 41,
+    MetaNotUnique = 42,
+    MetaInputMissing = 43,
+    AuthorityMissing = 50,
+    AuthorityFailed = 51,
 }
 
 impl From<Error> for i8 {
     fn from(error: Error) -> Self {
-        error.code()
-    }
-}
-
-impl From<TypesError> for Error {
-    fn from(error: TypesError) -> Self {
-        match error {
-            TypesError::MaxSupplyRequiresTracking => Self::MaxSupplyRequiresTracking,
-            TypesError::MaxSupplyExceeded => Self::MaxSupplyExceeded,
-            _ => Self::InvalidMetaData,
-        }
+        error as i8
     }
 }
 
@@ -87,36 +51,54 @@ impl From<SysError> for Error {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::Error;
-    use ckb_std::error::SysError;
+impl From<MetaError> for Error {
+    fn from(error: MetaError) -> Self {
+        match error {
+            MetaError::Syscall(error) => error.into(),
+            MetaError::Decode(error) => error.into(),
+            MetaError::InvalidArgs => Self::InvalidArgs,
+            MetaError::Duplicate => Self::MetaNotUnique,
+        }
+    }
+}
 
-    #[test]
-    fn sys_errors_map_to_specific_variants() {
-        assert_eq!(
-            Error::from(SysError::IndexOutOfBound),
-            Error::SysIndexOutOfBound
-        );
-        assert_eq!(Error::from(SysError::ItemMissing), Error::SysItemMissing);
-        assert_eq!(
-            Error::from(SysError::LengthNotEnough(32)),
-            Error::SysLengthNotEnough
-        );
-        assert_eq!(Error::from(SysError::Encoding), Error::SysEncoding);
-        assert_eq!(Error::from(SysError::WaitFailure), Error::SysWaitFailure);
-        assert_eq!(Error::from(SysError::InvalidFd), Error::SysInvalidFd);
-        assert_eq!(
-            Error::from(SysError::OtherEndClosed),
-            Error::SysOtherEndClosed
-        );
-        assert_eq!(
-            Error::from(SysError::MaxVmsSpawned),
-            Error::SysMaxVmsSpawned
-        );
-        assert_eq!(
-            Error::from(SysError::MaxFdsCreated),
-            Error::SysMaxFdsCreated
-        );
+impl From<TypesError> for Error {
+    fn from(error: TypesError) -> Self {
+        match error {
+            TypesError::MaxSupplyRequiresTracking => Self::MaxSupplyRequiresTracking,
+            TypesError::MaxSupplyExceeded => Self::MaxSupplyExceeded,
+            _ => Self::InvalidMetaData,
+        }
+    }
+}
+
+impl From<ScriptError> for Error {
+    fn from(error: ScriptError) -> Self {
+        match error {
+            ScriptError::AuthorityMissing => Self::AuthorityMissing,
+            ScriptError::AuthorityFailed => Self::AuthorityFailed,
+            ScriptError::InvalidAuthority => Self::InvalidMetaData,
+            ScriptError::AmountEncoding => Self::AmountEncoding,
+            ScriptError::AmountOverflow => Self::AmountOverflow,
+            _ => Self::SyscallUnknown,
+        }
+    }
+}
+
+#[test]
+fn syscall_exit_codes_match_the_contract_abi() {
+    for (error, code) in [
+        (SysError::IndexOutOfBound, 1),
+        (SysError::ItemMissing, 2),
+        (SysError::LengthNotEnough(32), 3),
+        (SysError::Encoding, 4),
+        (SysError::WaitFailure, 5),
+        (SysError::InvalidFd, 6),
+        (SysError::OtherEndClosed, 7),
+        (SysError::MaxVmsSpawned, 8),
+        (SysError::MaxFdsCreated, 9),
+        (SysError::Unknown(0), 10),
+    ] {
+        assert_eq!(i8::from(Error::from(error)), code);
     }
 }

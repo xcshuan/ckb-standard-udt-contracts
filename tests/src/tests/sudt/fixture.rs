@@ -49,30 +49,11 @@ impl SudtFixture {
     }
 
     pub(super) fn live_meta_input(&mut self, supply: u128, authorized: bool) -> CellInput {
-        let lock_hash = authorized.then_some(self.lock.script_hash);
-        let out_point = create_typed_cell(
-            &mut self.context,
-            &self.lock.script,
-            &self.meta.script,
-            100_000_000_000,
-            tracked_meta_data(supply, lock_hash),
-        );
-        CellInput::new_builder().previous_output(out_point).build()
+        let mint = authorized.then(|| input_lock_authority(self.lock.script_hash));
+        self.live_meta_input_with_authority(supply, mint)
     }
 
-    pub(super) fn live_meta_dep(&mut self, supply: u128, authorized: bool) -> CellInput {
-        let lock_hash = authorized.then_some(self.lock.script_hash);
-        let out_point = create_typed_cell(
-            &mut self.context,
-            &self.lock.script,
-            &self.meta.script,
-            100_000_000_000,
-            tracked_meta_data(supply, lock_hash),
-        );
-        CellInput::new_builder().previous_output(out_point).build()
-    }
-
-    pub(super) fn live_meta_dep_with_authority(
+    pub(super) fn live_meta_input_with_authority(
         &mut self,
         supply: u128,
         mint_authority: Option<Authority>,
@@ -87,14 +68,6 @@ impl SudtFixture {
         CellInput::new_builder().previous_output(out_point).build()
     }
 
-    pub(super) fn live_meta_input_with_authority(
-        &mut self,
-        supply: u128,
-        mint_authority: Option<Authority>,
-    ) -> CellInput {
-        self.live_meta_dep_with_authority(supply, mint_authority)
-    }
-
     pub(super) fn complete(&mut self, tx: TransactionView) -> TransactionView {
         let tx = tx
             .as_advanced_builder()
@@ -106,26 +79,9 @@ impl SudtFixture {
     }
 }
 
-pub(super) fn sudt_mint_with_plugin_authority(plugin_name: &str, spawn: bool, error: Option<i8>) {
+pub(super) fn sudt_mint_with_plugin_authority(kind: AuthorityPlugin, error: Option<i8>) {
     let mut fixture = SudtFixture::new();
-    let plugin = if spawn {
-        deploy_data2_script(
-            &mut fixture.context,
-            plugin_name,
-            Bytes::from_static(b"allow"),
-        )
-    } else {
-        deploy_data_script(
-            &mut fixture.context,
-            plugin_name,
-            Bytes::from_static(b"allow"),
-        )
-    };
-    let authority = if spawn {
-        spawn_authority(&plugin)
-    } else {
-        dynamic_linking_authority(&plugin)
-    };
+    let (plugin, authority) = kind.deploy(&mut fixture.context, Bytes::from_static(b"allow"));
     let meta_input = fixture.live_meta_input_with_authority(0, Some(authority.clone()));
     let funding = create_funding_input(&mut fixture.context, &fixture.lock.script, 100_000_000_000);
 
@@ -152,7 +108,7 @@ pub(super) fn sudt_mint_with_plugin_authority(plugin_name: &str, spawn: bool, er
         .build();
 
     if let Some(code) = error {
-        crate::fixtures::expect_input_type_failure(
+        crate::assertions::expect_input_type_failure(
             &fixture.context,
             &tx,
             0,

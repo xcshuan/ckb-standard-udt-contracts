@@ -30,7 +30,7 @@ fn access_mode_changes_reject_matching_args_with_the_wrong_code_hash() {
                 (active, disabled, vec![input])
             }
         });
-        expect_tx_fail_with_code(&case.context, &case.tx, "error code 60");
+        expect_tx_fail_with_code(&case.context, &case.tx, 60);
     }
 }
 
@@ -60,7 +60,7 @@ fn another_assets_valid_list_cannot_enable_this_meta() {
             ],
         )
     });
-    expect_tx_fail_with_code(&case.context, &case.tx, "error code 60");
+    expect_tx_fail_with_code(&case.context, &case.tx, 60);
 }
 
 #[test]
@@ -81,7 +81,7 @@ fn a_bound_shard_in_cell_deps_cannot_trigger_a_mode_change() {
             vec![ExtraCell::Dep { cell_dep: list }],
         )
     });
-    expect_tx_fail_with_code(&case.context, &case.tx, "error code 60");
+    expect_tx_fail_with_code(&case.context, &case.tx, 60);
 }
 
 #[test]
@@ -103,14 +103,14 @@ fn xudt_meta_disabled_to_blacklist_rejects_overlapping_access_list_outputs() {
                 ExtraCell::Output {
                     lock: lock.script.clone(),
                     type_script: overlapping_access_list.script.clone(),
-                    data: build_access_list_shard_bytes([0u8; 32], [0xffu8; 32], Vec::new()),
+                    data: custom_shard([0u8; 32], [0xffu8; 32], Vec::new()),
                     cell_dep: overlapping_access_list,
                 },
             ],
         )
     });
 
-    expect_tx_fail_with_code(&case.context, &case.tx, "error code 61");
+    expect_tx_fail_with_code(&case.context, &case.tx, 61);
 }
 
 #[test]
@@ -126,13 +126,13 @@ fn xudt_meta_disabled_to_whitelist_rejects_access_list_start_after_end() {
             vec![ExtraCell::Output {
                 lock: lock.script.clone(),
                 type_script: access_list.script.clone(),
-                data: build_access_list_shard_bytes(start, [0u8; 32], Vec::new()),
+                data: custom_shard(start, [0u8; 32], Vec::new()),
                 cell_dep: access_list,
             }],
         )
     });
 
-    expect_tx_fail_with_code(&case.context, &case.tx, "error code 60");
+    expect_tx_fail_with_code(&case.context, &case.tx, 60);
 }
 
 #[test]
@@ -152,7 +152,7 @@ fn xudt_meta_disabled_to_whitelist_rejects_access_list_extra_table_field() {
         )
     });
 
-    expect_tx_fail_with_code(&case.context, &case.tx, "error code 60");
+    expect_tx_fail_with_code(&case.context, &case.tx, 60);
 }
 
 #[test]
@@ -167,13 +167,13 @@ fn xudt_meta_disabled_to_whitelist_rejects_duplicate_access_list_entries() {
             vec![ExtraCell::Output {
                 lock: lock.script.clone(),
                 type_script: access_list.script.clone(),
-                data: build_access_list_shard_bytes([0u8; 32], [0xffu8; 32], vec![entry, entry]),
+                data: custom_shard([0u8; 32], [0xffu8; 32], vec![entry, entry]),
                 cell_dep: access_list,
             }],
         )
     });
 
-    expect_tx_fail_with_code(&case.context, &case.tx, "error code 60");
+    expect_tx_fail_with_code(&case.context, &case.tx, 60);
 }
 
 #[test]
@@ -186,7 +186,7 @@ fn xudt_meta_blacklist_to_whitelist_requires_legal_output_shard() {
             Vec::new(),
         )
     });
-    expect_tx_fail_with_code(&missing_shard.context, &missing_shard.tx, "error code 60");
+    expect_tx_fail_with_code(&missing_shard.context, &missing_shard.tx, 60);
 
     let with_shard = update_meta_tx(|context, lock, meta| {
         let authority = input_lock_authority(lock.script_hash);
@@ -248,7 +248,7 @@ fn xudt_meta_blacklist_to_whitelist_rejects_malformed_access_list_output() {
         )
     });
 
-    expect_tx_fail_with_code(&case.context, &case.tx, "error code 60");
+    expect_tx_fail_with_code(&case.context, &case.tx, 60);
 }
 
 #[test]
@@ -261,7 +261,7 @@ fn xudt_meta_blacklist_to_disabled_requires_full_domain_access_list_inputs() {
             Vec::new(),
         )
     });
-    expect_tx_fail_with_code(&missing_input.context, &missing_input.tx, "error code 60");
+    expect_tx_fail_with_code(&missing_input.context, &missing_input.tx, 60);
 
     let partial_input = update_meta_tx(|context, lock, meta| {
         let authority = input_lock_authority(lock.script_hash);
@@ -275,13 +275,13 @@ fn xudt_meta_blacklist_to_disabled_requires_full_domain_access_list_inputs() {
                     &lock.script,
                     &access_list.script,
                     100_000_000_000,
-                    build_access_list_shard_bytes([0u8; 32], [0x7fu8; 32], Vec::new()),
+                    custom_shard([0u8; 32], [0x7fu8; 32], Vec::new()),
                 ),
                 cell_dep: access_list,
             }],
         )
     });
-    expect_tx_fail_with_code(&partial_input.context, &partial_input.tx, "error code 61");
+    expect_tx_fail_with_code(&partial_input.context, &partial_input.tx, 61);
 
     let full_input = update_meta_tx(|context, lock, meta| {
         let authority = input_lock_authority(lock.script_hash);

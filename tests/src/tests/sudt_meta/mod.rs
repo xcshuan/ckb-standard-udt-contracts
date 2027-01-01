@@ -1,18 +1,14 @@
 use crate::{
-    fixtures::{
-        cell_dep_for_script, create_funding_input, create_typed_cell, expect_tx_fail_with_any_code,
-        expect_tx_fail_with_code, expect_tx_pass, typed_output,
-    },
-    metadata_builders::{
-        build_sudt_meta_bytes, dynamic_linking_authority as deployed_dynamic_linking_authority,
-        input_lock_authority, script_hash, spawn_authority, udt_amount_bytes, DeployedScript,
-    },
+    assertions::{expect_tx_fail_with_any_code, expect_tx_fail_with_code, expect_tx_pass},
     test_helpers::{
         always_success_lock_empty as always_success_lock, always_success_lock_with_hash_type,
-        calculate_type_id, deploy_data2_script, deploy_data_script, fake_data2_script,
-        non_whitelisted_lock, sudt_meta_script as meta_script, sudt_script as udt_script,
+        build_sudt_meta_bytes, calculate_type_id, cell_dep_for_script, create_funding_input,
+        create_typed_cell, deploy_data_script,
+        dynamic_linking_authority as deployed_dynamic_linking_authority, fake_data2_script,
+        input_lock_authority, load_binary, non_whitelisted_lock, script_hash,
+        sudt_meta_script as meta_script, sudt_script as udt_script, typed_output, udt_amount_bytes,
+        AuthorityPlugin, DeployedScript,
     },
-    Loader,
 };
 use ckb_testtool::{
     ckb_types::{

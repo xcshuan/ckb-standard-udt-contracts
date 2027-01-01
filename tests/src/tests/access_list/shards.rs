@@ -12,7 +12,7 @@ fn shard_headers_are_checked_on_both_sides() {
         for (input, output) in [(invalid.clone(), valid.clone()), (valid.clone(), invalid)] {
             let case =
                 access_list_update_tx(CONFIG_ACCESS_ENABLED, true, vec![input], vec![output]);
-            expect_tx_fail_with_code(&case.context, &case.tx, "error code 60");
+            expect_tx_fail_with_code(&case.context, &case.tx, 60);
         }
     }
 }
@@ -32,7 +32,7 @@ fn shard_entries_are_scanned_only_on_output() {
             vec![valid.clone()],
             vec![invalid.clone()],
         );
-        expect_tx_fail_with_code(&write.context, &write.tx, "error code 60");
+        expect_tx_fail_with_code(&write.context, &write.tx, 60);
 
         // Only the mock context can inject this input. It isolates the header-only read.
         let read = access_list_update_tx(
@@ -273,7 +273,7 @@ fn access_list_blacklist_rejects_coverage_shrink() {
         vec![custom_shard([0; 32], prefix_end(0x7f), Vec::new())],
     );
 
-    expect_tx_fail_with_code(&case.context, &case.tx, "error code 61");
+    expect_tx_fail_with_code(&case.context, &case.tx, 61);
 }
 
 #[test]
@@ -303,7 +303,7 @@ fn access_list_rejects_overlapping_shards() {
         ],
     );
 
-    expect_tx_fail_with_code(&case.context, &case.tx, "error code 61");
+    expect_tx_fail_with_code(&case.context, &case.tx, 61);
 }
 
 #[test]
@@ -462,7 +462,19 @@ fn access_list_rejects_discontinuity_on_either_side_and_wraparound() {
     ] {
         for (input, output) in [(bad.clone(), full.clone()), (full.clone(), bad)] {
             let case = access_list_update_tx(CONFIG_ACCESS_ENABLED, true, input, output);
-            expect_tx_fail_with_code(&case.context, &case.tx, "error code 61");
+            expect_tx_fail_with_code(&case.context, &case.tx, 61);
         }
     }
+}
+
+#[test]
+fn access_list_local_edit_cannot_remove_the_last_output() {
+    let case = access_list_update_tx(
+        CONFIG_ACCESS_ENABLED | CONFIG_ACCESS_WHITELIST,
+        true,
+        vec![shard(0x00, 0x0f, Vec::new())],
+        Vec::new(),
+    );
+
+    expect_tx_fail_with_code(&case.context, &case.tx, 61);
 }

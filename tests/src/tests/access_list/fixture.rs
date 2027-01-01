@@ -1,18 +1,16 @@
 use super::*;
 
-fn xudt_meta_data(config_flags: u8, authority: &DeployedScript) -> Bytes {
-    xudt_meta_data_with_authority(
-        config_flags,
+const CAPACITY: u64 = 100_000_000_000;
+
+fn access_meta(flags: u8, authority: &DeployedScript) -> Bytes {
+    build_xudt_meta_data(
+        flags,
+        0,
+        None,
+        None,
         Some(input_lock_authority(authority.script_hash)),
+        vec![],
     )
-}
-
-fn xudt_meta_data_with_authority(config_flags: u8, authority: Option<Authority>) -> Bytes {
-    build_xudt_meta_data(config_flags, 0, None, None, authority, Vec::new())
-}
-
-pub(super) fn shard(start_last: u8, end_last: u8, entries: Vec<[u8; 32]>) -> Bytes {
-    crate::test_helpers::suffix_shard(start_last, end_last, entries)
 }
 
 pub(super) struct AccessListCase {
@@ -24,138 +22,104 @@ pub(super) fn expect_tx_pass_with_cycles(context: &Context, tx: &TransactionView
     verify_and_dump_failed_tx(context, tx, max_cycles).expect("tx should pass");
 }
 
-pub(super) fn access_list_update_tx(
-    config_flags: u8,
-    include_authority_input: bool,
-    input_shards: Vec<Bytes>,
-    output_shards: Vec<Bytes>,
-) -> AccessListCase {
-    let mut context = Context::default();
-    let authority = always_success_lock(&mut context, Bytes::from(vec![1u8]));
-    let cell_lock = always_success_lock(&mut context, Bytes::from(vec![2u8]));
-    let meta = meta_script(&mut context);
-    let access_list = access_list_script(&mut context, meta.script_hash);
-    let meta_data = xudt_meta_data(config_flags, &authority);
-
-    let meta_out_point = create_typed_cell(
-        &mut context,
-        &cell_lock.script,
-        &meta.script,
-        100_000_000_000,
-        meta_data,
-    );
-    let mut builder = TransactionBuilder::default()
-        .cell_dep(cell_dep(meta_out_point))
-        .cell_dep(cell_dep_for_script(&cell_lock))
-        .cell_dep(cell_dep_for_script(&authority))
-        .cell_dep(cell_dep_for_script(&meta))
-        .cell_dep(cell_dep_for_script(&access_list));
-
-    if include_authority_input {
-        let out_point = context.create_cell(
-            ckb_testtool::ckb_types::packed::CellOutput::new_builder()
-                .capacity(100_000_000_000u64.pack())
-                .lock(authority.script.clone())
-                .build(),
-            Bytes::new(),
-        );
-        builder = builder.input(CellInput::new_builder().previous_output(out_point).build());
-    }
-
-    for data in input_shards {
-        let out_point = create_typed_cell(
-            &mut context,
-            &cell_lock.script,
-            &access_list.script,
-            100_000_000_000,
-            data,
-        );
-        builder = builder.input(CellInput::new_builder().previous_output(out_point).build());
-    }
-
-    for data in output_shards {
-        builder = builder
-            .output(typed_output(
-                &cell_lock.script,
-                &access_list.script,
-                100_000_000_000,
-            ))
-            .output_data(data.pack());
-    }
-
-    let tx = context.complete_tx(builder.build());
-    AccessListCase { context, tx }
+// Local edits read Meta from CellDep. Tests can vary the roles and locks independently.
+pub(super) struct LocalEdit {
+    pub context: Context,
+    pub authority: DeployedScript,
+    pub meta_data: Bytes,
+    pub meta_lock: Option<DeployedScript>,
+    pub output_lock: Option<DeployedScript>,
 }
 
-pub(super) fn access_list_update_tx_with_mint_authority(
-    config_flags: u8,
+impl LocalEdit {
+    pub fn new(flags: u8) -> Self {
+        let mut context = Context::default();
+        let authority = always_success_lock(&mut context, Bytes::from(vec![1]));
+        let meta_data = access_meta(flags, &authority);
+        Self {
+            context,
+            authority,
+            meta_data,
+            meta_lock: None,
+            output_lock: None,
+        }
+    }
+
+    pub fn build(
+        mut self,
+        include_authority_input: bool,
+        inputs: Vec<Bytes>,
+        outputs: Vec<Bytes>,
+    ) -> AccessListCase {
+        let cell_lock = always_success_lock(&mut self.context, Bytes::from(vec![2]));
+        let meta = meta_script(&mut self.context);
+        let access_list = access_list_script(&mut self.context, meta.script_hash);
+        let meta_lock = self.meta_lock.as_ref().unwrap_or(&cell_lock);
+        let output_lock = self.output_lock.as_ref().unwrap_or(&cell_lock);
+        let meta_dep = create_typed_cell(
+            &mut self.context,
+            &meta_lock.script,
+            &meta.script,
+            CAPACITY,
+            self.meta_data,
+        );
+        let mut builder = TransactionBuilder::default()
+            .cell_dep(cell_dep(meta_dep))
+            .cell_dep(cell_dep_for_script(&cell_lock))
+            .cell_dep(cell_dep_for_script(&self.authority));
+        if self.meta_lock.is_some() {
+            builder = builder.cell_dep(cell_dep_for_script(meta_lock));
+        }
+        if self.output_lock.is_some() {
+            builder = builder.cell_dep(cell_dep_for_script(output_lock));
+        }
+        builder = builder
+            .cell_dep(cell_dep_for_script(&meta))
+            .cell_dep(cell_dep_for_script(&access_list));
+        if include_authority_input {
+            builder = builder.input(create_funding_input(
+                &mut self.context,
+                &self.authority.script,
+                CAPACITY,
+            ));
+        }
+        finish_shards(
+            self.context,
+            builder,
+            &access_list,
+            &cell_lock,
+            output_lock,
+            inputs,
+            outputs,
+        )
+    }
+}
+
+pub(super) fn access_list_update_tx(
+    flags: u8,
     include_authority_input: bool,
-    input_shards: Vec<Bytes>,
-    output_shards: Vec<Bytes>,
+    inputs: Vec<Bytes>,
+    outputs: Vec<Bytes>,
+) -> AccessListCase {
+    LocalEdit::new(flags).build(include_authority_input, inputs, outputs)
+}
+
+pub(super) fn access_list_update_tx_with_plugin_authority(
+    kind: AuthorityPlugin,
+    outputs: Vec<Bytes>,
 ) -> AccessListCase {
     let mut context = Context::default();
-    let authority = always_success_lock(&mut context, Bytes::from(vec![1u8]));
-    let cell_lock = always_success_lock(&mut context, Bytes::from(vec![2u8]));
-    let meta = meta_script(&mut context);
-    let access_list = access_list_script(&mut context, meta.script_hash);
-    let mint_authority = input_lock_authority(authority.script_hash);
-    let meta_data = build_xudt_meta_data(
-        config_flags,
-        0,
-        Some(mint_authority),
-        None,
-        None,
-        Vec::new(),
-    );
-
-    let meta_out_point = create_typed_cell(
-        &mut context,
-        &cell_lock.script,
-        &meta.script,
-        100_000_000_000,
+    let (plugin, access) = kind.deploy(&mut context, Bytes::from_static(b"allow"));
+    let meta_data =
+        build_xudt_meta_data(CONFIG_ACCESS_ENABLED, 0, None, None, Some(access), vec![]);
+    let edit = LocalEdit {
+        context,
+        authority: plugin,
         meta_data,
-    );
-    let mut builder = TransactionBuilder::default()
-        .cell_dep(cell_dep(meta_out_point))
-        .cell_dep(cell_dep_for_script(&cell_lock))
-        .cell_dep(cell_dep_for_script(&authority))
-        .cell_dep(cell_dep_for_script(&meta))
-        .cell_dep(cell_dep_for_script(&access_list));
-
-    if include_authority_input {
-        let out_point = context.create_cell(
-            ckb_testtool::ckb_types::packed::CellOutput::new_builder()
-                .capacity(100_000_000_000u64.pack())
-                .lock(authority.script.clone())
-                .build(),
-            Bytes::new(),
-        );
-        builder = builder.input(CellInput::new_builder().previous_output(out_point).build());
-    }
-
-    for data in input_shards {
-        let out_point = create_typed_cell(
-            &mut context,
-            &cell_lock.script,
-            &access_list.script,
-            100_000_000_000,
-            data,
-        );
-        builder = builder.input(CellInput::new_builder().previous_output(out_point).build());
-    }
-
-    for data in output_shards {
-        builder = builder
-            .output(typed_output(
-                &cell_lock.script,
-                &access_list.script,
-                100_000_000_000,
-            ))
-            .output_data(data.pack());
-    }
-
-    let tx = context.complete_tx(builder.build());
-    AccessListCase { context, tx }
+        meta_lock: None,
+        output_lock: None,
+    };
+    edit.build(false, vec![full_domain_shard(vec![])], outputs)
 }
 
 pub(super) fn access_list_transition_tx(
@@ -168,6 +132,7 @@ pub(super) fn access_list_transition_tx(
     let mut context = Context::default();
     let authority = always_success_lock(&mut context, Bytes::from(vec![1u8]));
     let cell_lock = always_success_lock(&mut context, Bytes::from(vec![2u8]));
+    // Isolate the list rules from the real Meta script during mode changes.
     let meta = always_success_lock(&mut context, Bytes::from(vec![3u8; 32]));
     let access_list = access_list_script(&mut context, meta.script_hash);
 
@@ -175,9 +140,9 @@ pub(super) fn access_list_transition_tx(
         &mut context,
         &cell_lock.script,
         &meta.script,
-        100_000_000_000,
+        CAPACITY,
         crate::test_helpers::with_xudt_admin(
-            xudt_meta_data(input_config_flags, &authority),
+            access_meta(input_config_flags, &authority),
             Some(input_lock_authority(cell_lock.script_hash)),
         ),
     );
@@ -187,14 +152,10 @@ pub(super) fn access_list_transition_tx(
                 .previous_output(meta_out_point)
                 .build(),
         )
-        .output(typed_output(
-            &cell_lock.script,
-            &meta.script,
-            100_000_000_000,
-        ))
+        .output(typed_output(&cell_lock.script, &meta.script, CAPACITY))
         .output_data(
             crate::test_helpers::with_xudt_admin(
-                xudt_meta_data(output_config_flags, &authority),
+                access_meta(output_config_flags, &authority),
                 Some(input_lock_authority(cell_lock.script_hash)),
             )
             .pack(),
@@ -205,239 +166,51 @@ pub(super) fn access_list_transition_tx(
         .cell_dep(cell_dep_for_script(&access_list));
 
     if include_authority_input {
-        let out_point = context.create_cell(
-            ckb_testtool::ckb_types::packed::CellOutput::new_builder()
-                .capacity(100_000_000_000u64.pack())
-                .lock(authority.script.clone())
-                .build(),
-            Bytes::new(),
-        );
-        builder = builder.input(CellInput::new_builder().previous_output(out_point).build());
-    }
-
-    for data in input_shards {
-        let out_point = create_typed_cell(
+        builder = builder.input(create_funding_input(
             &mut context,
-            &cell_lock.script,
+            &authority.script,
+            CAPACITY,
+        ));
+    }
+    finish_shards(
+        context,
+        builder,
+        &access_list,
+        &cell_lock,
+        &cell_lock,
+        input_shards,
+        output_shards,
+    )
+}
+
+fn finish_shards(
+    mut context: Context,
+    mut builder: TransactionBuilder,
+    access_list: &DeployedScript,
+    input_lock: &DeployedScript,
+    output_lock: &DeployedScript,
+    inputs: Vec<Bytes>,
+    outputs: Vec<Bytes>,
+) -> AccessListCase {
+    for data in inputs {
+        let point = create_typed_cell(
+            &mut context,
+            &input_lock.script,
             &access_list.script,
-            100_000_000_000,
+            CAPACITY,
             data,
         );
-        builder = builder.input(CellInput::new_builder().previous_output(out_point).build());
+        builder = builder.input(CellInput::new_builder().previous_output(point).build());
     }
-
-    for data in output_shards {
-        builder = builder
-            .output(typed_output(
-                &cell_lock.script,
-                &access_list.script,
-                100_000_000_000,
-            ))
-            .output_data(data.pack());
-    }
-
-    let tx = context.complete_tx(builder.build());
-    AccessListCase { context, tx }
-}
-
-pub(super) fn access_list_update_tx_with_non_whitelisted_meta_lock(
-    config_flags: u8,
-    input_shards: Vec<Bytes>,
-    output_shards: Vec<Bytes>,
-) -> AccessListCase {
-    let mut context = Context::default();
-    let authority = always_success_lock(&mut context, Bytes::from(vec![1u8]));
-    let cell_lock = always_success_lock(&mut context, Bytes::from(vec![2u8]));
-    let meta_lock = non_whitelisted_lock(&mut context);
-    let meta = meta_script(&mut context);
-    let access_list = access_list_script(&mut context, meta.script_hash);
-    let meta_data = xudt_meta_data(config_flags, &authority);
-
-    let meta_out_point = create_typed_cell(
-        &mut context,
-        &meta_lock.script,
-        &meta.script,
-        100_000_000_000,
-        meta_data,
-    );
-    let mut builder = TransactionBuilder::default()
-        .cell_dep(cell_dep(meta_out_point))
-        .cell_dep(cell_dep_for_script(&cell_lock))
-        .cell_dep(cell_dep_for_script(&authority))
-        .cell_dep(cell_dep_for_script(&meta_lock))
-        .cell_dep(cell_dep_for_script(&meta))
-        .cell_dep(cell_dep_for_script(&access_list));
-
-    let auth_out_point = context.create_cell(
-        ckb_testtool::ckb_types::packed::CellOutput::new_builder()
-            .capacity(100_000_000_000u64.pack())
-            .lock(authority.script.clone())
-            .build(),
-        Bytes::new(),
-    );
-    builder = builder.input(
-        CellInput::new_builder()
-            .previous_output(auth_out_point)
-            .build(),
-    );
-
-    for data in input_shards {
-        let out_point = create_typed_cell(
-            &mut context,
-            &cell_lock.script,
-            &access_list.script,
-            100_000_000_000,
-            data,
-        );
-        builder = builder.input(CellInput::new_builder().previous_output(out_point).build());
-    }
-
-    for data in output_shards {
-        builder = builder
-            .output(typed_output(
-                &cell_lock.script,
-                &access_list.script,
-                100_000_000_000,
-            ))
-            .output_data(data.pack());
-    }
-
-    let tx = context.complete_tx(builder.build());
-    AccessListCase { context, tx }
-}
-
-pub(super) fn access_list_update_tx_with_non_whitelisted_output_lock(
-    output_shards: Vec<Bytes>,
-) -> AccessListCase {
-    access_list_update_tx_with_output_lock(non_whitelisted_lock, output_shards)
-}
-
-pub(super) fn access_list_update_tx_with_output_lock<F>(
-    build_output_lock: F,
-    output_shards: Vec<Bytes>,
-) -> AccessListCase
-where
-    F: FnOnce(&mut Context) -> DeployedScript,
-{
-    let mut context = Context::default();
-    let authority = always_success_lock(&mut context, Bytes::from(vec![1u8]));
-    let cell_lock = always_success_lock(&mut context, Bytes::from(vec![2u8]));
-    let output_lock = build_output_lock(&mut context);
-    let meta = meta_script(&mut context);
-    let access_list = access_list_script(&mut context, meta.script_hash);
-    let meta_data = xudt_meta_data(CONFIG_ACCESS_ENABLED, &authority);
-    let meta_out_point = create_typed_cell(
-        &mut context,
-        &cell_lock.script,
-        &meta.script,
-        100_000_000_000,
-        meta_data,
-    );
-    let auth_out_point = context.create_cell(
-        ckb_testtool::ckb_types::packed::CellOutput::new_builder()
-            .capacity(100_000_000_000u64.pack())
-            .lock(authority.script.clone())
-            .build(),
-        Bytes::new(),
-    );
-    let input_out_point = create_typed_cell(
-        &mut context,
-        &cell_lock.script,
-        &access_list.script,
-        100_000_000_000,
-        full_domain_shard(Vec::new()),
-    );
-
-    let mut builder = TransactionBuilder::default()
-        .cell_dep(cell_dep(meta_out_point))
-        .input(
-            CellInput::new_builder()
-                .previous_output(auth_out_point)
-                .build(),
-        )
-        .input(
-            CellInput::new_builder()
-                .previous_output(input_out_point)
-                .build(),
-        )
-        .cell_dep(cell_dep_for_script(&cell_lock))
-        .cell_dep(cell_dep_for_script(&authority))
-        .cell_dep(cell_dep_for_script(&output_lock))
-        .cell_dep(cell_dep_for_script(&meta))
-        .cell_dep(cell_dep_for_script(&access_list));
-
-    for data in output_shards {
+    for data in outputs {
         builder = builder
             .output(typed_output(
                 &output_lock.script,
                 &access_list.script,
-                100_000_000_000,
+                CAPACITY,
             ))
             .output_data(data.pack());
     }
-
-    let tx = context.complete_tx(builder.build());
-    AccessListCase { context, tx }
-}
-
-pub(super) fn access_list_update_tx_with_plugin_authority(
-    plugin_name: &str,
-    spawn: bool,
-    output_shards: Vec<Bytes>,
-) -> AccessListCase {
-    let mut context = Context::default();
-    let plugin = if spawn {
-        deploy_data2_script(&mut context, plugin_name, Bytes::from_static(b"allow"))
-    } else {
-        deploy_data_script(&mut context, plugin_name, Bytes::from_static(b"allow"))
-    };
-    let authority = if spawn {
-        spawn_authority(&plugin)
-    } else {
-        dynamic_linking_authority(&plugin)
-    };
-    let cell_lock = always_success_lock(&mut context, Bytes::from(vec![2u8]));
-    let meta = meta_script(&mut context);
-    let access_list = access_list_script(&mut context, meta.script_hash);
-    let meta_data = xudt_meta_data_with_authority(CONFIG_ACCESS_ENABLED, Some(authority));
-
-    let meta_out_point = create_typed_cell(
-        &mut context,
-        &cell_lock.script,
-        &meta.script,
-        100_000_000_000,
-        meta_data,
-    );
-    let mut builder = TransactionBuilder::default()
-        .cell_dep(cell_dep(meta_out_point))
-        .cell_dep(cell_dep_for_script(&cell_lock))
-        .cell_dep(cell_dep_for_script(&plugin))
-        .cell_dep(cell_dep_for_script(&meta))
-        .cell_dep(cell_dep_for_script(&access_list));
-
-    let input_out_point = create_typed_cell(
-        &mut context,
-        &cell_lock.script,
-        &access_list.script,
-        100_000_000_000,
-        full_domain_shard(Vec::new()),
-    );
-    builder = builder.input(
-        CellInput::new_builder()
-            .previous_output(input_out_point)
-            .build(),
-    );
-
-    for data in output_shards {
-        builder = builder
-            .output(typed_output(
-                &cell_lock.script,
-                &access_list.script,
-                100_000_000_000,
-            ))
-            .output_data(data.pack());
-    }
-
     let tx = context.complete_tx(builder.build());
     AccessListCase { context, tx }
 }

@@ -7,5 +7,6 @@ pub mod authority;
 pub mod cells;
 pub mod error;
 pub mod meta;
+#[cfg(target_arch = "riscv64")]
+pub mod plugin;
 pub mod supply;
-pub mod token;

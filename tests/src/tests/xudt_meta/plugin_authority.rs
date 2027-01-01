@@ -1,17 +1,8 @@
 use super::*;
 
-fn xudt_meta_access_update_with_plugin_authority(plugin_name: &str, spawn: bool) -> UpdateCase {
+fn xudt_meta_access_update_with_plugin_authority(kind: AuthorityPlugin) -> UpdateCase {
     update_meta_tx(|context, lock, meta| {
-        let plugin = if spawn {
-            deploy_data2_script(context, plugin_name, Bytes::from_static(b"allow"))
-        } else {
-            deploy_data_script(context, plugin_name, Bytes::from_static(b"allow"))
-        };
-        let authority = if spawn {
-            spawn_authority(&plugin)
-        } else {
-            dynamic_linking_authority(&plugin)
-        };
+        let (plugin, authority) = kind.deploy(context, Bytes::from_static(b"allow"));
         let access_list = access_list_script(context, meta.script_hash);
         (
             access_meta(0, authority.clone()),
@@ -31,16 +22,20 @@ fn xudt_meta_access_update_with_plugin_authority(plugin_name: &str, spawn: bool)
 
 #[test]
 fn xudt_meta_access_update_with_dynamic_linking_authority_passes() {
-    let case = xudt_meta_access_update_with_plugin_authority("authority-dl-allow", false);
+    let case = xudt_meta_access_update_with_plugin_authority(AuthorityPlugin::DynamicLinking(
+        "authority-dl-allow",
+    ));
 
     expect_tx_pass(&case.context, &case.tx);
 }
 
 #[test]
 fn xudt_meta_access_update_with_dynamic_linking_authority_denies() {
-    let case = xudt_meta_access_update_with_plugin_authority("authority-dl-deny", false);
+    let case = xudt_meta_access_update_with_plugin_authority(AuthorityPlugin::DynamicLinking(
+        "authority-dl-deny",
+    ));
 
-    expect_tx_fail_with_code(&case.context, &case.tx, "error code 51");
+    expect_tx_fail_with_code(&case.context, &case.tx, 51);
 }
 
 #[test]
@@ -77,19 +72,23 @@ fn xudt_meta_mint_authority_cannot_bypass_broken_access_authority() {
         )
     });
 
-    expect_tx_fail_with_code(&case.context, &case.tx, "error code 51");
+    expect_tx_fail_with_code(&case.context, &case.tx, 51);
 }
 
 #[test]
 fn xudt_meta_access_update_with_spawn_authority_passes() {
-    let case = xudt_meta_access_update_with_plugin_authority("authority-spawn-allow", true);
+    let case = xudt_meta_access_update_with_plugin_authority(AuthorityPlugin::Spawn(
+        "authority-spawn-allow",
+    ));
 
     expect_tx_pass(&case.context, &case.tx);
 }
 
 #[test]
 fn xudt_meta_access_update_with_spawn_authority_denies() {
-    let case = xudt_meta_access_update_with_plugin_authority("authority-spawn-deny", true);
+    let case = xudt_meta_access_update_with_plugin_authority(AuthorityPlugin::Spawn(
+        "authority-spawn-deny",
+    ));
 
-    expect_tx_fail_with_code(&case.context, &case.tx, "error code 51");
+    expect_tx_fail_with_code(&case.context, &case.tx, 51);
 }

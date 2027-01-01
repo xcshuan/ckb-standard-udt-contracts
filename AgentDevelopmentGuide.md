@@ -56,6 +56,8 @@ contracts/
   xudt/            xUDT token type script
   xudt-meta/       xUDT metadata type script
   access-list/     AccessList shard type script
+  meta_governance.rs  input role selection shared by both Meta scripts
+  build_support.rs    host-only generation of pinned script hashes
 lib/
   types/           Molecule-backed parsed metadata and AccessList types
   script-utils/    shared no-std script helpers
@@ -590,9 +592,13 @@ Integration tests should describe one invariant per test.
 
 Prefer:
 
-- focused transaction builders;
-- shared helpers under `tests/src/test_helpers` for reusable construction;
-- explicit expected error codes for stable contract errors;
+- transaction builders next to the scenarios they serve, with contract-specific
+  fixtures shared within each suite;
+- reusable Cell, script, metadata and access-list builders under
+  `tests/src/test_helpers`;
+- assertions from `tests/src/assertions.rs` that compare numeric validation
+  codes directly. Use `expect_input_type_failure` to check the input index
+  and type script when the failure source matters;
 - pass tests for accepted flows and fail tests for rejected flows.
 
 Avoid:
@@ -611,15 +617,27 @@ script itself would otherwise accept the token delta.
 
 ## Refactoring Guidelines
 
+Keep the transaction path easy to audit. Use named functions for Meta
+lookups, role selection and authorization. Keep the source order and failure
+paths visible. Short closures for iterator operations and error conversion
+are fine. Keep the numeric exit codes visible in each script's `error.rs`.
+
 Rename modules when the name hides the responsibility boundary. Good names in
 this repo describe owned state or protocol role, not just data shape.
 
 Examples:
 
-- `state` for metadata state loading and creation validation;
-- `meta` for read-only current metadata context in token scripts;
-- `access` for transfer-time access checks;
-- `shards` for AccessList shard lifecycle logic.
+- `script-utils::meta` for unique Meta lookups and group loading;
+- `script-utils::amount` for amount prefix decoding and group totals;
+- `script-utils::supply` for bound token totals, cell presence and net supply changes;
+- `lib/types/src/metadata/token.rs` for sUDT and xUDT Meta fields and their Molecule encoding;
+- `sudt-meta/src/lifecycle.rs` for sUDT Meta creation, update and destruction;
+- `xudt-meta/src/lifecycle.rs` for xUDT Meta creation, update, destruction and access mode transitions;
+- `xudt/src/entry.rs` for amount comparison, transfer, mint and destruction rules;
+- `xudt/src/access.rs` for batched holder checks against AccessList proofs;
+- `xudt/src/extensions.rs` for operation codes, mint context and extension execution;
+- `access-list/src/entry.rs` for selecting the Meta source, modes and required authority;
+- `access-list/src/shards.rs` for validating shard data, output locks and coverage across mode changes.
 
 Keep mechanical renames separate from semantic changes when practical.
 

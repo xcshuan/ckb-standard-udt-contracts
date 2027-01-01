@@ -8,11 +8,7 @@ fn xudt_meta_blacklist_to_whitelist_requires_full_domain_inputs_and_outputs() {
         false,
         true,
     );
-    expect_tx_fail_with_any_code(
-        &missing_input.context,
-        &missing_input.tx,
-        &["error code 60", "error code 61"],
-    );
+    expect_tx_fail_with_any_code(&missing_input.context, &missing_input.tx, &[60, 61]);
 
     let missing_output = access_mode_transition_tx(
         CONFIG_ACCESS_ENABLED,
@@ -20,7 +16,7 @@ fn xudt_meta_blacklist_to_whitelist_requires_full_domain_inputs_and_outputs() {
         true,
         false,
     );
-    expect_tx_fail_with_code(&missing_output.context, &missing_output.tx, "error code 61");
+    expect_tx_fail_with_code(&missing_output.context, &missing_output.tx, 61);
 
     let full_replace = access_mode_transition_tx(
         CONFIG_ACCESS_ENABLED,
@@ -39,11 +35,7 @@ fn xudt_meta_whitelist_to_blacklist_requires_full_domain_inputs_and_outputs() {
         false,
         true,
     );
-    expect_tx_fail_with_any_code(
-        &missing_input.context,
-        &missing_input.tx,
-        &["error code 60", "error code 61"],
-    );
+    expect_tx_fail_with_any_code(&missing_input.context, &missing_input.tx, &[60, 61]);
 
     let missing_output = access_mode_transition_tx(
         CONFIG_ACCESS_ENABLED | CONFIG_ACCESS_WHITELIST,
@@ -51,7 +43,7 @@ fn xudt_meta_whitelist_to_blacklist_requires_full_domain_inputs_and_outputs() {
         true,
         false,
     );
-    expect_tx_fail_with_code(&missing_output.context, &missing_output.tx, "error code 61");
+    expect_tx_fail_with_code(&missing_output.context, &missing_output.tx, 61);
 
     let full_replace = access_mode_transition_tx(
         CONFIG_ACCESS_ENABLED | CONFIG_ACCESS_WHITELIST,
@@ -70,7 +62,7 @@ fn xudt_meta_whitelist_to_disabled_requires_full_domain_inputs() {
         false,
         false,
     );
-    expect_tx_fail_with_code(&missing_input.context, &missing_input.tx, "error code 60");
+    expect_tx_fail_with_code(&missing_input.context, &missing_input.tx, 60);
 
     let full_input = access_mode_transition_tx(
         CONFIG_ACCESS_ENABLED | CONFIG_ACCESS_WHITELIST,
@@ -114,7 +106,7 @@ fn xudt_meta_active_transition_rejects_partial_access_list_domain() {
         )
     });
 
-    expect_tx_fail_with_code(&partial_input.context, &partial_input.tx, "error code 61");
+    expect_tx_fail_with_code(&partial_input.context, &partial_input.tx, 61);
 }
 
 #[test]
@@ -127,7 +119,7 @@ fn xudt_meta_disabled_to_blacklist_requires_full_domain_shards() {
             Vec::new(),
         )
     });
-    expect_tx_fail_with_code(&missing_shard.context, &missing_shard.tx, "error code 60");
+    expect_tx_fail_with_code(&missing_shard.context, &missing_shard.tx, 60);
 
     let with_shard = update_meta_tx(|context, lock, meta| {
         let authority = input_lock_authority(lock.script_hash);
@@ -156,7 +148,7 @@ fn xudt_meta_disabled_to_whitelist_requires_one_shard() {
             Vec::new(),
         )
     });
-    expect_tx_fail_with_code(&missing_shard.context, &missing_shard.tx, "error code 60");
+    expect_tx_fail_with_code(&missing_shard.context, &missing_shard.tx, 60);
 
     let with_shard = update_meta_tx(|context, lock, meta| {
         let authority = input_lock_authority(lock.script_hash);
@@ -202,7 +194,7 @@ fn xudt_meta_access_mode_switch_rejects_same_token_xudt_cells() {
                 .cell_dep(cell_dep_for_script(&token))
                 .build();
             if same_token {
-                crate::fixtures::expect_input_type_failure(&context, &mixed, 0, &meta, 61);
+                crate::assertions::expect_input_type_failure(&context, &mixed, 0, &meta, 61);
             } else {
                 expect_tx_pass(&context, &mixed);
             }
@@ -231,7 +223,7 @@ fn tracked_mode_change_counts_zero_amount_inputs_even_when_supply_is_unchanged()
         .input(CellInput::new(cell, 0))
         .cell_dep(cell_dep_for_script(&token))
         .build();
-    crate::fixtures::expect_input_type_failure(&context, &mixed, 0, &meta, 61);
+    crate::assertions::expect_input_type_failure(&context, &mixed, 0, &meta, 61);
 }
 
 #[test]
@@ -243,11 +235,7 @@ fn xudt_meta_pause_requires_admin() {
             Vec::new(),
         )
     });
-    expect_tx_fail_with_code(
-        &without_authority.context,
-        &without_authority.tx,
-        "error code 50",
-    );
+    expect_tx_fail_with_code(&without_authority.context, &without_authority.tx, 50);
 
     let admin_only = update_meta_tx(|_, lock, _| {
         let admin = input_lock_authority(lock.script_hash);
@@ -292,7 +280,7 @@ fn xudt_meta_combined_pause_and_list_activation_needs_both_roles() {
         if admin && access {
             expect_tx_pass(&case.context, &case.tx);
         } else {
-            expect_tx_fail_with_code(&case.context, &case.tx, "error code 51");
+            expect_tx_fail_with_code(&case.context, &case.tx, 51);
         }
     }
 }
@@ -321,101 +309,5 @@ fn xudt_meta_mint_authority_cannot_update_access_state() {
         )
     });
 
-    expect_tx_fail_with_code(&case.context, &case.tx, "error code 50");
-}
-
-#[test]
-fn xudt_meta_destroy_accepts_tracked_zero_supply_when_access_disabled() {
-    let case = destroy_meta_tx(CONFIG_SUPPLY_TRACKED, 0, false);
-
-    expect_tx_pass(&case.context, &case.tx);
-}
-
-#[test]
-fn xudt_meta_reclamation_ignores_redundant_meta_dep() {
-    let case = destroy_meta_tx(CONFIG_SUPPLY_TRACKED | CONFIG_ACCESS_ENABLED, 0, true);
-    expect_tx_pass(&case.context, &case.tx);
-    let input = case.tx.inputs().get(0).unwrap().previous_output();
-    let tx = case
-        .tx
-        .as_advanced_builder()
-        .cell_dep(crate::fixtures::cell_dep(input))
-        .build();
-    expect_tx_pass(&case.context, &tx);
-}
-
-#[test]
-fn xudt_meta_destroy_rejects_same_token_xudt_outputs() {
-    let case =
-        destroy_meta_tx_with_extra_cells(CONFIG_SUPPLY_TRACKED, 0, false, |context, lock, meta| {
-            let xudt = xudt_script(context, meta.script_hash);
-            vec![ExtraCell::Output {
-                lock: lock.script.clone(),
-                type_script: xudt.script.clone(),
-                data: udt_amount_bytes(1),
-                cell_dep: xudt,
-            }]
-        });
-
-    expect_tx_fail_with_code(&case.context, &case.tx, "error code 31");
-}
-
-#[test]
-fn xudt_meta_destroy_rejects_metadata_authority_without_admin_authority() {
-    let case = destroy_meta_tx_with_authorities(CONFIG_SUPPLY_TRACKED, 0, false, |lock_hash| {
-        (None, Some(input_lock_authority(lock_hash)), None)
-    });
-
-    expect_tx_fail_with_code(&case.context, &case.tx, "error code 50");
-}
-
-#[test]
-fn xudt_meta_destroy_rejects_access_authority_without_admin_authority() {
-    let case = destroy_meta_tx_with_authorities(CONFIG_SUPPLY_TRACKED, 0, false, |lock_hash| {
-        (None, None, Some(input_lock_authority(lock_hash)))
-    });
-
-    expect_tx_fail_with_code(&case.context, &case.tx, "error code 50");
-}
-
-#[test]
-fn xudt_meta_destroy_rejects_tracked_nonzero_supply() {
-    let case = destroy_meta_tx(CONFIG_SUPPLY_TRACKED, 1, false);
-
-    expect_tx_fail_with_code(&case.context, &case.tx, "error code 31");
-}
-
-#[test]
-fn xudt_meta_destroy_rejects_active_access_without_full_domain_inputs() {
-    let case = destroy_meta_tx(CONFIG_SUPPLY_TRACKED | CONFIG_ACCESS_ENABLED, 0, false);
-
-    expect_tx_fail_with_code(&case.context, &case.tx, "error code 60");
-}
-
-#[test]
-fn xudt_meta_destroy_accepts_active_access_with_full_domain_inputs() {
-    let case = destroy_meta_tx(CONFIG_SUPPLY_TRACKED | CONFIG_ACCESS_ENABLED, 0, true);
-
-    expect_tx_pass(&case.context, &case.tx);
-}
-
-#[test]
-fn xudt_meta_destroy_rejects_access_list_outputs() {
-    let case = destroy_meta_tx_with_extra_cells(
-        CONFIG_SUPPLY_TRACKED | CONFIG_ACCESS_ENABLED,
-        0,
-        true,
-        |context, lock, meta| {
-            let access_list = access_list_script(context, meta.script_hash);
-            vec![ExtraCell::Output {
-                lock: lock.script.clone(),
-                type_script: access_list.script.clone(),
-                data: full_domain_shard(),
-                cell_dep: access_list,
-            }]
-        },
-    );
-
-    // The input schedules access-list, which rejects the leftover output.
-    expect_tx_fail_with_code(&case.context, &case.tx, "error code 61");
+    expect_tx_fail_with_code(&case.context, &case.tx, 50);
 }

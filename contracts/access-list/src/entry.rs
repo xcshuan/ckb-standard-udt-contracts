@@ -1,39 +1,37 @@
-use crate::{
-    error::Error,
-    meta::{load_meta_context, load_meta_type_hash_arg},
-    mode::AccessMode,
-    shards::{group_coverage, validate_shards_for_modes},
-};
+use crate::{error::Error, shards};
 use ckb_std::ckb_constants::Source;
-use standard_udt_script_utils::{authority::AuthorityVerifier, error::ScriptError};
+use standard_udt_script_utils::{
+    authority::require_authority, cells::load_hash_arg, meta::load_meta,
+};
+use standard_udt_types::metadata::{AccessMode, XudtMeta};
 
 pub fn main() -> Result<(), Error> {
-    let meta_type_hash = load_meta_type_hash_arg()?;
-    let meta_context = load_meta_context(&meta_type_hash)?;
-    let input_shards = group_coverage(Source::GroupInput)?;
-    let output_shards = group_coverage(Source::GroupOutput)?;
+    let meta_type_hash = load_hash_arg(Error::InvalidArgs)?;
+    let input = load_meta::<XudtMeta>(&meta_type_hash, Source::Input)?;
+    let output = load_meta::<XudtMeta>(&meta_type_hash, Source::Output)?;
 
-    let input_mode = match meta_context.input_config_flags {
-        Some(flags) => AccessMode::from_flags(flags)?,
-        None => AccessMode::Disabled,
+    let (input_mode, output_mode, authority) = match (input, output) {
+        (None, Some(new)) => (
+            AccessMode::Disabled,
+            new.access_mode()?,
+            new.access_authority,
+        ),
+        (Some(old), Some(new)) => (old.access_mode()?, new.access_mode()?, old.access_authority),
+        (Some(old), None) => (
+            old.access_mode()?,
+            AccessMode::Disabled,
+            old.admin_authority,
+        ),
+        // Only local shard edits use a CellDep. It cannot fill a missing Meta side.
+        (None, None) => {
+            let meta = load_meta::<XudtMeta>(&meta_type_hash, Source::CellDep)?
+                .ok_or(Error::MetaMissing)?;
+            let mode = meta.access_mode()?;
+            (mode, mode, meta.access_authority)
+        }
     };
-    let output_mode = match meta_context.output_config_flags {
-        Some(flags) => AccessMode::from_flags(flags)?,
-        None => AccessMode::Disabled,
-    };
-    validate_shards_for_modes(input_mode, output_mode, input_shards, output_shards)?;
 
-    AuthorityVerifier::new()
-        .require(meta_context.required_authority.as_ref())
-        .map_err(map_script_error)
-}
-
-fn map_script_error(error: ScriptError) -> Error {
-    match error {
-        ScriptError::AuthorityMissing => Error::AuthorityMissing,
-        ScriptError::AuthorityFailed => Error::AuthorityFailed,
-        ScriptError::InvalidAuthority => Error::InvalidMetaData,
-        ScriptError::SyscallUnknown => Error::SyscallUnknown,
-        _ => Error::SyscallUnknown,
-    }
+    shards::validate(input_mode, output_mode)?;
+    require_authority(authority.as_ref())?;
+    Ok(())
 }

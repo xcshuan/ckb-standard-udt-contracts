@@ -1,6 +1,9 @@
 use alloc::vec::Vec;
 
-use crate::molecule::prelude::{Builder, Entity, Reader};
+use crate::molecule::{
+    prelude::{Builder, Entity, Reader},
+    unpack_number,
+};
 
 use crate::{error::Error, generated};
 
@@ -27,13 +30,15 @@ impl AccessListRange {
     /// Decode just the fixed header, range and vector count. Entries are
     /// checked separately by the lifecycle script or on proof consumption.
     pub fn from_shard_header(header: &[u8; 80], data_len: usize) -> Result<Self, Error> {
-        let word = |i: usize| u32::from_le_bytes(header[i..i + 4].try_into().unwrap()) as usize;
-        let count = word(76);
-        if word(0) != data_len
-            || word(4) != 12
-            || word(8) != 76
+        let total_size = unpack_number(header) as usize;
+        let range_offset = unpack_number(&header[4..]);
+        let entries_offset = unpack_number(&header[8..]);
+        let count = unpack_number(&header[76..]) as usize;
+        if total_size != data_len
+            || range_offset != 12
+            || entries_offset != 76
             || count > MAX_ACCESSLIST_ENTRIES
-            || data_len != 80 + count * 32
+            || data_len != header.len() + count * 32
         {
             return Err(Error::Molecule);
         }
@@ -135,16 +140,14 @@ impl AccessListShard {
 
         let mut entries = generated::blockchain::Byte32Vec::new_builder();
         for entry in &self.entries {
-            entries = entries.push(generated::blockchain::Byte32::from_slice(entry)?);
+            entries = entries.push((*entry).into());
         }
 
         Ok(generated::metadata::AccessListShard::new_builder()
             .range(
                 generated::metadata::AccessListRange::new_builder()
-                    .start(generated::blockchain::Byte32::from_slice(
-                        &self.range.start,
-                    )?)
-                    .end(generated::blockchain::Byte32::from_slice(&self.range.end)?)
+                    .start(self.range.start.into())
+                    .end(self.range.end.into())
                     .build(),
             )
             .entries(entries.build())
@@ -193,18 +196,8 @@ impl AccessListProof {
 fn parse_shard(data: &[u8]) -> Result<(AccessListRange, &[[u8; 32]]), Error> {
     let raw = generated::metadata::AccessListShardReader::from_slice(data)?;
     let range = AccessListRange {
-        start: raw
-            .range()
-            .start()
-            .as_slice()
-            .try_into()
-            .map_err(|_| Error::Molecule)?,
-        end: raw
-            .range()
-            .end()
-            .as_slice()
-            .try_into()
-            .map_err(|_| Error::Molecule)?,
+        start: *<&[u8; 32]>::from(raw.range().start()),
+        end: *<&[u8; 32]>::from(raw.range().end()),
     };
     // The verified fixed vector contains one Molecule count followed by Byte32 items.
     let payload = &raw.entries().as_slice()[crate::molecule::NUMBER_SIZE..];

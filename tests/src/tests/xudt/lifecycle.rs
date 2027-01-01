@@ -27,7 +27,13 @@ fn zero_balance_cleanup_requires_an_empty_output_group() {
             Some(CONFIG_PAUSED) => 45,
             _ => 60,
         };
-        crate::fixtures::expect_input_type_failure(&f.context, &transfer, 0, &f.xudt.script, code);
+        crate::assertions::expect_input_type_failure(
+            &f.context,
+            &transfer,
+            0,
+            &f.xudt.script,
+            code,
+        );
     }
 }
 
@@ -47,7 +53,7 @@ fn xudt_transfer_requires_meta() {
         .build();
     let tx = fixture.complete(tx);
 
-    expect_tx_fail_with_code(&fixture.context, &tx, "error code 41");
+    expect_tx_fail_with_code(&fixture.context, &tx, 41);
 }
 
 #[test]
@@ -95,7 +101,7 @@ fn xudt_paused_rejects_transfer_and_mint() {
         .output_data(udt_amount_bytes(100).pack())
         .build();
     let tx = transfer.complete(tx);
-    expect_tx_fail_with_code(&transfer.context, &tx, "error code 45");
+    expect_tx_fail_with_code(&transfer.context, &tx, 45);
 
     let mut mint = XudtFixture::new();
     let meta_input = mint.live_meta_input(CONFIG_SUPPLY_TRACKED | CONFIG_PAUSED, 0, true);
@@ -125,7 +131,7 @@ fn xudt_paused_rejects_transfer_and_mint() {
         .output_data(udt_amount_bytes(50).pack())
         .build();
     let tx = mint.complete(tx);
-    expect_tx_fail_with_code(&mint.context, &tx, "error code 45");
+    expect_tx_fail_with_code(&mint.context, &tx, 45);
 }
 
 #[test]
@@ -156,4 +162,35 @@ fn xudt_user_destruction_allows_capacity_output() {
     let tx = fixture.complete(tx);
 
     expect_tx_pass(&fixture.context, &tx);
+}
+
+#[test]
+fn xudt_transfer_rejects_bad_meta_inputs_even_with_a_valid_dependency() {
+    // Use a permissive Meta fixture so only the token script can reject the input.
+    for (count, expected_error) in [(1, 40), (2, 42)] {
+        let mut fixture = XudtFixture::new_with_always_success_meta();
+        let dep = fixture.live_meta_dep(0, 0, false);
+        let mut tx = TransactionBuilder::default()
+            .input(fixture.live_udt_input(100))
+            .cell_dep(cell_dep(dep.previous_output()))
+            .output(typed_output(
+                &fixture.lock.script,
+                &fixture.xudt.script,
+                100_000_000_000,
+            ))
+            .output_data(udt_amount_bytes(100).pack());
+        // Duplicate matches take precedence over a decode error in the first cell.
+        for _ in 0..count {
+            let out_point = create_typed_cell(
+                &mut fixture.context,
+                &fixture.lock.script,
+                &fixture.meta.script,
+                100_000_000_000,
+                Bytes::new(),
+            );
+            tx = tx.input(CellInput::new(out_point, 0));
+        }
+        let tx = fixture.complete(tx.build());
+        expect_tx_fail_with_code(&fixture.context, &tx, expected_error);
+    }
 }

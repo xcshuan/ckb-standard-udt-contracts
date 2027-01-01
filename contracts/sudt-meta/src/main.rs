@@ -7,8 +7,7 @@ extern crate alloc;
 mod constants;
 mod entry;
 mod error;
-mod state;
-mod update;
+mod lifecycle;
 
 #[cfg(not(any(feature = "library", test)))]
 ckb_std::entry!(program_entry);

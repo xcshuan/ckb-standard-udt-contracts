@@ -6,7 +6,6 @@ extern crate alloc;
 
 mod entry;
 mod error;
-mod meta;
 
 #[cfg(not(any(feature = "library", test)))]
 ckb_std::entry!(program_entry);

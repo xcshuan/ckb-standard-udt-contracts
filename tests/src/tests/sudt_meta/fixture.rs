@@ -38,119 +38,6 @@ pub(super) fn untracked_nonzero_meta_data(current_supply: u128) -> Bytes {
     Bytes::from(data)
 }
 
-pub(super) fn create_meta_tx(
-    current_supply: u128,
-    udt_amount: Option<u128>,
-    fake_udt_amount: Option<u128>,
-    valid_type_id: bool,
-) -> (Context, TransactionView) {
-    let mut context = Context::default();
-    let lock = always_success_lock(&mut context);
-    let meta_out_point = context.deploy_cell(Loader::default().load_binary("sudt-meta"));
-    let input = create_funding_input(&mut context, &lock.script, 1_000_000_000_000);
-    let type_id = if valid_type_id {
-        calculate_type_id(&input, 0)
-    } else {
-        [1u8; 32]
-    };
-    let meta = {
-        let script = context
-            .build_script_with_hash_type(
-                &meta_out_point,
-                ScriptHashType::Data2,
-                Bytes::from(type_id.to_vec()),
-            )
-            .expect("build deployed Data2 meta script");
-        let script_hash = script_hash(&script);
-        DeployedScript {
-            out_point: meta_out_point,
-            script,
-            script_hash,
-        }
-    };
-    let udt = udt_script(&mut context, meta.script_hash);
-    let meta_data = tracked_meta_data(current_supply);
-
-    let mut outputs = vec![typed_output(&lock.script, &meta.script, 100_000_000_000)];
-    let mut outputs_data = vec![meta_data];
-    if let Some(amount) = udt_amount {
-        outputs.push(typed_output(&lock.script, &udt.script, 100_000_000_000));
-        outputs_data.push(udt_amount_bytes(amount));
-    }
-    let fake_udt = if fake_udt_amount.is_some() {
-        Some(fake_data2_script(&mut context, meta.script_hash))
-    } else {
-        None
-    };
-    if let (Some(fake), Some(amount)) = (fake_udt.as_ref(), fake_udt_amount) {
-        outputs.push(typed_output(&lock.script, &fake.script, 100_000_000_000));
-        outputs_data.push(udt_amount_bytes(amount));
-    }
-
-    let tx = TransactionBuilder::default()
-        .input(input)
-        .outputs(outputs)
-        .outputs_data(outputs_data.pack())
-        .cell_dep(cell_dep_for_script(&lock))
-        .cell_dep(cell_dep_for_script(&meta))
-        .cell_dep(cell_dep_for_script(&udt))
-        .build();
-    let tx = if let Some(fake) = fake_udt.as_ref() {
-        tx.as_advanced_builder()
-            .cell_dep(cell_dep_for_script(fake))
-            .build()
-    } else {
-        tx
-    };
-    let tx = context.complete_tx(tx);
-    (context, tx)
-}
-
-pub(super) fn create_meta_tx_with_udt_output_data(
-    current_supply: u128,
-    udt_outputs_data: Vec<Bytes>,
-) -> (Context, TransactionView) {
-    let mut context = Context::default();
-    let lock = always_success_lock(&mut context);
-    let meta_out_point = context.deploy_cell(Loader::default().load_binary("sudt-meta"));
-    let input = create_funding_input(&mut context, &lock.script, 1_000_000_000_000);
-    let type_id = calculate_type_id(&input, 0);
-    let meta = {
-        let script = context
-            .build_script_with_hash_type(
-                &meta_out_point,
-                ScriptHashType::Data2,
-                Bytes::from(type_id.to_vec()),
-            )
-            .expect("build deployed Data2 meta script");
-        let script_hash = script_hash(&script);
-        DeployedScript {
-            out_point: meta_out_point,
-            script,
-            script_hash,
-        }
-    };
-    let udt = udt_script(&mut context, meta.script_hash);
-
-    let mut outputs = vec![typed_output(&lock.script, &meta.script, 100_000_000_000)];
-    let mut outputs_data = vec![tracked_meta_data(current_supply)];
-    for data in udt_outputs_data {
-        outputs.push(typed_output(&lock.script, &udt.script, 100_000_000_000));
-        outputs_data.push(data);
-    }
-
-    let tx = TransactionBuilder::default()
-        .input(input)
-        .outputs(outputs)
-        .outputs_data(outputs_data.pack())
-        .cell_dep(cell_dep_for_script(&lock))
-        .cell_dep(cell_dep_for_script(&meta))
-        .cell_dep(cell_dep_for_script(&udt))
-        .build();
-    let tx = context.complete_tx(tx);
-    (context, tx)
-}
-
 pub(super) fn update_meta_tx(
     input_meta_data: Bytes,
     output_meta_data: Bytes,
@@ -390,21 +277,11 @@ where
 }
 
 pub(super) fn update_meta_tx_with_plugin_authority(
-    plugin_name: &str,
-    spawn: bool,
+    kind: AuthorityPlugin,
 ) -> (Context, TransactionView) {
     let mut context = Context::default();
     let lock = always_success_lock(&mut context);
-    let plugin = if spawn {
-        deploy_data2_script(&mut context, plugin_name, Bytes::from_static(b"allow"))
-    } else {
-        deploy_data_script(&mut context, plugin_name, Bytes::from_static(b"allow"))
-    };
-    let authority = if spawn {
-        spawn_authority(&plugin)
-    } else {
-        deployed_dynamic_linking_authority(&plugin)
-    };
+    let (plugin, authority) = kind.deploy(&mut context, Bytes::from_static(b"allow"));
     let input_meta_data = sudt_meta_data(
         CONFIG_SUPPLY_TRACKED,
         0,

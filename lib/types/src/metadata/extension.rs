@@ -1,22 +1,20 @@
 use alloc::vec::Vec;
 
+use super::ckb::{packed::Script, prelude::*};
 use crate::molecule::prelude::{Builder, Entity, Reader};
-#[cfg(feature = "no-std")]
-use ckb_std::ckb_types::{packed::Script, prelude::*};
-#[cfg(all(feature = "std", not(feature = "no-std")))]
-use ckb_types::{packed::Script, prelude::*};
 
 use crate::{error::Error, generated};
 
 use super::config::MAX_EXTENSIONS;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
 pub enum ExtensionType {
-    InputLock,
-    InputType,
-    OutputType,
-    DynamicLinking,
-    Spawn,
+    InputLock = 0,
+    InputType = 1,
+    OutputType = 2,
+    DynamicLinking = 3,
+    Spawn = 4,
 }
 
 impl TryFrom<u8> for ExtensionType {
@@ -35,14 +33,8 @@ impl TryFrom<u8> for ExtensionType {
 }
 
 impl From<ExtensionType> for u8 {
-    fn from(extension_type: ExtensionType) -> Self {
-        match extension_type {
-            ExtensionType::InputLock => 0,
-            ExtensionType::InputType => 1,
-            ExtensionType::OutputType => 2,
-            ExtensionType::DynamicLinking => 3,
-            ExtensionType::Spawn => 4,
-        }
+    fn from(value: ExtensionType) -> Self {
+        value as u8
     }
 }
 
@@ -52,7 +44,7 @@ pub struct Extension {
     pub script: Script,
 }
 
-pub(crate) fn unpack_extension_vec(
+pub(super) fn unpack_extension_vec(
     raw: generated::metadata::ExtensionVecReader<'_>,
 ) -> Result<Vec<Extension>, Error> {
     if raw.len() > MAX_EXTENSIONS {
@@ -74,7 +66,7 @@ fn unpack_extension(raw: generated::metadata::ExtensionReader<'_>) -> Result<Ext
     })
 }
 
-pub(crate) fn pack_extension_vec(
+pub(super) fn pack_extension_vec(
     extensions: &[Extension],
 ) -> Result<generated::metadata::ExtensionVec, Error> {
     validate_extensions(extensions)?;
@@ -94,7 +86,7 @@ fn pack_extension(extension: &Extension) -> Result<generated::metadata::Extensio
         .build())
 }
 
-pub(crate) fn validate_extensions(extensions: &[Extension]) -> Result<(), Error> {
+pub(super) fn validate_extensions(extensions: &[Extension]) -> Result<(), Error> {
     if extensions.len() > MAX_EXTENSIONS {
         return Err(Error::ExtensionsTooMany);
     }

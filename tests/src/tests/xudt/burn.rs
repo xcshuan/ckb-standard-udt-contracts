@@ -22,7 +22,7 @@ fn xudt_protocol_burn_requires_mint_authority_and_updates_supply() {
         .output_data(udt_amount_bytes(40).pack())
         .build();
     let tx = unauthorized.complete(tx);
-    expect_tx_fail_with_code(&unauthorized.context, &tx, "error code 50");
+    expect_tx_fail_with_code(&unauthorized.context, &tx, 50);
 
     let mut authorized = XudtFixture::new();
     let meta_input = authorized.live_meta_input(CONFIG_SUPPLY_TRACKED, 100, true);
@@ -136,7 +136,7 @@ fn xudt_untracked_negative_delta_access_mode_switch_still_checks_access() {
         .build();
     let tx = fixture.complete(tx);
 
-    expect_tx_fail_with_code(&fixture.context, &tx, "error code 60");
+    expect_tx_fail_with_code(&fixture.context, &tx, 60);
 }
 
 #[test]
@@ -179,7 +179,7 @@ fn xudt_protocol_burn_access_mode_switch_does_not_skip_access_checks() {
         .build();
     let tx = fixture.complete(tx);
 
-    expect_tx_fail_with_code(&fixture.context, &tx, "error code 61");
+    expect_tx_fail_with_code(&fixture.context, &tx, 61);
 }
 
 #[test]
@@ -220,6 +220,67 @@ fn xudt_untracked_burn_with_meta_input_does_not_require_mint_authority() {
             Bytes::from(edited.to_bytes().unwrap()).pack()
         })
         .output_data(udt_amount_bytes(40).pack())
+        .build();
+    let tx = fixture.complete(tx);
+
+    expect_tx_pass(&fixture.context, &tx);
+}
+
+#[test]
+fn xudt_partial_user_destruction_checks_blacklisted_input_lock() {
+    let mut fixture = XudtFixture::new();
+    let meta_dep = fixture.live_meta_dep(CONFIG_ACCESS_ENABLED, 0, false);
+    let udt_input = fixture.live_udt_input(100);
+    let proof = fixture.live_access_list_input(full_domain_shard(vec![fixture.lock.script_hash]));
+
+    let tx = TransactionBuilder::default()
+        .input(udt_input)
+        .cell_dep(cell_dep(meta_dep.previous_output()))
+        .cell_dep(cell_dep(proof.previous_output()))
+        .output(typed_output(
+            &fixture.other_lock.script,
+            &fixture.xudt.script,
+            100_000_000_000,
+        ))
+        .output_data(udt_amount_bytes(99).pack())
+        .build();
+    let tx = fixture.complete(tx);
+
+    expect_tx_fail_with_code(&fixture.context, &tx, 61);
+}
+
+#[test]
+fn xudt_partial_user_destruction_checks_whitelisted_output_lock() {
+    let mut fixture = XudtFixture::new();
+    let meta_dep = fixture.live_meta_dep(CONFIG_ACCESS_ENABLED | CONFIG_ACCESS_WHITELIST, 0, false);
+    let udt_input = fixture.live_udt_input(100);
+    let proof = fixture.live_access_list_input(full_domain_shard(vec![fixture.lock.script_hash]));
+
+    let tx = TransactionBuilder::default()
+        .input(udt_input)
+        .cell_dep(cell_dep(meta_dep.previous_output()))
+        .cell_dep(cell_dep(proof.previous_output()))
+        .output(typed_output(
+            &fixture.other_lock.script,
+            &fixture.xudt.script,
+            100_000_000_000,
+        ))
+        .output_data(udt_amount_bytes(99).pack())
+        .build();
+    let tx = fixture.complete(tx);
+
+    expect_tx_fail_with_code(&fixture.context, &tx, 61);
+}
+
+#[test]
+fn xudt_pure_user_destruction_skips_holder_access() {
+    let mut fixture = XudtFixture::new();
+    let meta_dep = fixture.live_meta_dep(CONFIG_ACCESS_ENABLED | CONFIG_ACCESS_WHITELIST, 0, false);
+    let udt_input = fixture.live_udt_input(100);
+
+    let tx = TransactionBuilder::default()
+        .input(udt_input)
+        .cell_dep(cell_dep(meta_dep.previous_output()))
         .build();
     let tx = fixture.complete(tx);
 

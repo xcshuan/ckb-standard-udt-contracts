@@ -11,14 +11,14 @@ fn sudt_meta_update_supply_change_with_input_lock_mint_authority_passes() {
 fn sudt_meta_rejects_supply_increase_without_udt_delta() {
     let (context, tx) = update_meta_tx_with_udt_delta(100, 101, None, None);
 
-    expect_tx_fail_with_code(&context, &tx, "error code 31");
+    expect_tx_fail_with_code(&context, &tx, 31);
 }
 
 #[test]
 fn sudt_meta_rejects_supply_decrease_without_udt_delta() {
     let (context, tx) = update_meta_tx_with_udt_delta(100, 99, None, None);
 
-    expect_tx_fail_with_code(&context, &tx, "error code 31");
+    expect_tx_fail_with_code(&context, &tx, 31);
 }
 
 #[test]
@@ -39,7 +39,7 @@ fn sudt_meta_accepts_supply_decrease_matching_udt_delta() {
 fn sudt_meta_rejects_supply_delta_mismatch() {
     let (context, tx) = update_meta_tx_with_udt_delta(100, 125, Some(24), Some(24));
 
-    expect_tx_fail_with_code(&context, &tx, "error code 31");
+    expect_tx_fail_with_code(&context, &tx, 31);
 }
 
 #[test]
@@ -57,7 +57,7 @@ fn sudt_meta_destroy_rejects_same_token_udt_outputs() {
         1,
     );
 
-    expect_tx_fail_with_code(&context, &tx, "error code 31");
+    expect_tx_fail_with_code(&context, &tx, 31);
 }
 
 #[test]
@@ -73,7 +73,7 @@ fn sudt_meta_destroy_rejects_metadata_authority_without_admin_authority() {
         )
     });
 
-    expect_tx_fail_with_code(&context, &tx, "error code 50");
+    expect_tx_fail_with_code(&context, &tx, 50);
 }
 
 #[test]
@@ -81,14 +81,14 @@ fn sudt_meta_destroy_rejects_tracked_nonzero_supply() {
     let (context, tx) =
         destroy_meta_tx_with_data(|lock_hash| admin_meta(CONFIG_SUPPLY_TRACKED, 1, lock_hash));
 
-    expect_tx_fail_with_code(&context, &tx, "error code 31");
+    expect_tx_fail_with_code(&context, &tx, 31);
 }
 
 #[test]
 fn sudt_meta_destroy_rejects_untracked_zero_supply() {
     let (context, tx) = destroy_meta_tx_with_data(|lock_hash| admin_meta(0, 0, lock_hash));
 
-    expect_tx_fail_with_code(&context, &tx, "error code 31");
+    expect_tx_fail_with_code(&context, &tx, 31);
 }
 
 #[test]
@@ -104,7 +104,7 @@ fn sudt_meta_update_rejects_mint_authority_recreation() {
             ),
         )
     });
-    expect_tx_fail_with_code(&context, &tx, "error code 50");
+    expect_tx_fail_with_code(&context, &tx, 50);
 }
 
 #[test]
@@ -116,7 +116,7 @@ fn sudt_meta_update_rejects_admin_recreation() {
         )
     });
 
-    expect_tx_fail_with_code(&context, &tx, "error code 50");
+    expect_tx_fail_with_code(&context, &tx, 50);
 }
 
 fn admin_meta(flags: u8, supply: u128, hash: [u8; 32]) -> Bytes {

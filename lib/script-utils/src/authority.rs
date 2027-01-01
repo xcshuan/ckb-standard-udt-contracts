@@ -1,24 +1,15 @@
 #![allow(deprecated)]
 
+#[cfg(target_arch = "riscv64")]
+use crate::plugin::{hex_arg, spawn_and_wait};
 use alloc::vec::Vec;
-#[cfg(target_arch = "riscv64")]
-use alloc::{ffi::CString, string::String};
-#[cfg(target_arch = "riscv64")]
-use core::ffi::CStr;
 #[cfg(target_arch = "riscv64")]
 use standard_udt_types::metadata::executable_hash_type;
 
-use ckb_std::{
-    ckb_constants::Source,
-    error::SysError,
-    high_level::{load_cell_lock_hash, load_cell_type_hash},
-};
+use crate::cells::{has_input_lock_hash, has_type_hash};
+use ckb_std::ckb_constants::Source;
 #[cfg(target_arch = "riscv64")]
-use ckb_std::{
-    dynamic_loading_c_impl::{CKBDLContext, Symbol},
-    high_level::spawn_cell,
-    syscalls::wait,
-};
+use ckb_std::dynamic_loading_c_impl::{CKBDLContext, Symbol};
 use standard_udt_types::metadata::{Authority, AuthorityType};
 
 use crate::error::ScriptError;
@@ -26,127 +17,53 @@ use crate::error::ScriptError;
 #[cfg(target_arch = "riscv64")]
 type AuthorityFn = unsafe extern "C" fn(*const u8, *const u8, usize) -> core::ffi::c_int;
 
-pub fn check_authority(authority: &Authority) -> Result<bool, ScriptError> {
-    validate_authority_shape(authority)?;
+/// A single proof needs no cache.
+pub fn require_authority(authority: Option<&Authority>) -> Result<(), ScriptError> {
+    let authority = authority.ok_or(ScriptError::AuthorityMissing)?;
+    verify_proof(authority)
+}
 
-    match authority.authority_type {
-        AuthorityType::InputLock => has_input_lock_hash(&authority.script_hash),
-        AuthorityType::InputType => has_input_type_hash(&authority.script_hash),
-        AuthorityType::OutputType => has_output_type_hash(&authority.script_hash),
-        AuthorityType::DynamicLinking => run_dynamic_linking_authority(authority),
-        AuthorityType::Spawn => run_spawn_authority(authority),
+fn verify_proof(authority: &Authority) -> Result<(), ScriptError> {
+    authority
+        .validate()
+        .map_err(|_| ScriptError::InvalidAuthority)?;
+    let hash = &authority.script_hash;
+    let authorized = match authority.authority_type {
+        AuthorityType::InputLock => {
+            has_input_lock_hash(hash).map_err(|_| ScriptError::SyscallUnknown)?
+        }
+        AuthorityType::InputType => {
+            has_type_hash(hash, Source::Input).map_err(|_| ScriptError::SyscallUnknown)?
+        }
+        AuthorityType::OutputType => {
+            has_type_hash(hash, Source::Output).map_err(|_| ScriptError::SyscallUnknown)?
+        }
+        AuthorityType::DynamicLinking => run_dynamic_linking_authority(authority)?,
+        AuthorityType::Spawn => run_spawn_authority(authority)?,
+    };
+    if authorized {
+        Ok(())
+    } else {
+        Err(ScriptError::AuthorityFailed)
     }
 }
 
+/// A Meta update can require the same input authority for several fields.
+/// Only successful checks can be reused. Any error stops the update.
+#[derive(Default)]
 pub struct AuthorityVerifier {
-    checked: Vec<(Authority, bool)>,
-    checker: fn(&Authority) -> Result<bool, ScriptError>,
+    approved: Vec<Authority>,
 }
 
 impl AuthorityVerifier {
-    pub fn new() -> Self {
-        Self::with_checker(check_authority)
-    }
-
-    fn with_checker(checker: fn(&Authority) -> Result<bool, ScriptError>) -> Self {
-        Self {
-            checked: Vec::new(),
-            checker,
-        }
-    }
-
     pub fn require(&mut self, authority: Option<&Authority>) -> Result<(), ScriptError> {
         let authority = authority.ok_or(ScriptError::AuthorityMissing)?;
-        match self.check(authority) {
-            Ok(true) => Ok(()),
-            Ok(false) => Err(ScriptError::AuthorityFailed),
-            Err(error) => Err(error),
+        if self.approved.contains(authority) {
+            return Ok(());
         }
-    }
-
-    /// For each changed business role, select the input admin if configured,
-    /// otherwise its previous holder. A failed admin proof never falls back.
-    pub fn require_role_changes(
-        &mut self,
-        input_admin: Option<&Authority>,
-        roles: &[(&Option<Authority>, &Option<Authority>)],
-    ) -> Result<(), ScriptError> {
-        for (before, after) in roles {
-            if before != after {
-                self.require(input_admin.or(before.as_ref()))?;
-            }
-        }
+        verify_proof(authority)?;
+        self.approved.push(authority.clone());
         Ok(())
-    }
-
-    fn check(&mut self, authority: &Authority) -> Result<bool, ScriptError> {
-        if let Some((_, result)) = self
-            .checked
-            .iter()
-            .find(|(checked_authority, _)| checked_authority == authority)
-        {
-            return Ok(*result);
-        }
-
-        let result = (self.checker)(authority)?;
-        self.checked.push((authority.clone(), result));
-        Ok(result)
-    }
-}
-
-fn validate_authority_shape(authority: &Authority) -> Result<(), ScriptError> {
-    authority
-        .validate()
-        .map_err(|_| ScriptError::InvalidAuthority)
-}
-
-fn has_input_lock_hash(lock_hash: &[u8; 32]) -> Result<bool, ScriptError> {
-    scan_lock_hash(*lock_hash, |index| {
-        load_cell_lock_hash(index, Source::Input)
-    })
-}
-
-fn has_input_type_hash(type_hash: &[u8; 32]) -> Result<bool, ScriptError> {
-    has_type_hash(type_hash, Source::Input)
-}
-
-fn has_output_type_hash(type_hash: &[u8; 32]) -> Result<bool, ScriptError> {
-    has_type_hash(type_hash, Source::Output)
-}
-
-fn has_type_hash(type_hash: &[u8; 32], source: Source) -> Result<bool, ScriptError> {
-    scan_type_hash(*type_hash, |index| load_cell_type_hash(index, source))
-}
-
-fn scan_lock_hash<F>(target: [u8; 32], mut load_hash: F) -> Result<bool, ScriptError>
-where
-    F: FnMut(usize) -> Result<[u8; 32], SysError>,
-{
-    let mut index = 0;
-
-    loop {
-        match load_hash(index) {
-            Ok(candidate) if candidate == target => return Ok(true),
-            Ok(_) => index += 1,
-            Err(SysError::IndexOutOfBound) => return Ok(false),
-            Err(_) => return Err(ScriptError::SyscallUnknown),
-        }
-    }
-}
-
-fn scan_type_hash<F>(target: [u8; 32], mut load_hash: F) -> Result<bool, ScriptError>
-where
-    F: FnMut(usize) -> Result<Option<[u8; 32]>, SysError>,
-{
-    let mut index = 0;
-
-    loop {
-        match load_hash(index) {
-            Ok(Some(candidate)) if candidate == target => return Ok(true),
-            Ok(_) => index += 1,
-            Err(SysError::IndexOutOfBound) => return Ok(false),
-            Err(_) => return Err(ScriptError::SyscallUnknown),
-        }
     }
 }
 
@@ -188,38 +105,19 @@ fn run_spawn_authority(authority: &Authority) -> Result<bool, ScriptError> {
         .as_ref()
         .ok_or(ScriptError::InvalidAuthority)?;
     let code_hash = script.code_hash().raw_data();
-    let authority_hash = CString::new(hex_encode(&authority.script_hash))
-        .map_err(|_| ScriptError::InvalidAuthority)?;
-    let script_args = CString::new(hex_encode(&script.args().raw_data()))
-        .map_err(|_| ScriptError::InvalidAuthority)?;
-    let args: [&CStr; 2] = [authority_hash.as_c_str(), script_args.as_c_str()];
-
-    let pid = spawn_cell(
-        &code_hash,
-        executable_hash_type(script).map_err(|_| ScriptError::InvalidAuthority)?,
-        &args,
-        &[],
-    )
-    .map_err(|_| ScriptError::AuthorityFailed)?;
-    let exit_code = wait(pid).map_err(|_| ScriptError::AuthorityFailed)?;
-
-    Ok(exit_code == 0)
+    let authority_hash =
+        hex_arg(&authority.script_hash).map_err(|_| ScriptError::InvalidAuthority)?;
+    let script_args =
+        hex_arg(&script.args().raw_data()).map_err(|_| ScriptError::InvalidAuthority)?;
+    let hash_type = executable_hash_type(script).map_err(|_| ScriptError::InvalidAuthority)?;
+    let code = spawn_and_wait(&code_hash, hash_type, &[&authority_hash, &script_args])
+        .map_err(|_| ScriptError::AuthorityFailed)?;
+    Ok(code == 0)
 }
 
 #[cfg(not(target_arch = "riscv64"))]
 fn run_spawn_authority(_authority: &Authority) -> Result<bool, ScriptError> {
     Err(ScriptError::AuthorityFailed)
-}
-
-#[cfg(target_arch = "riscv64")]
-fn hex_encode(data: &[u8]) -> String {
-    const HEX: &[u8; 16] = b"0123456789abcdef";
-    let mut out = Vec::with_capacity(data.len() * 2);
-    for byte in data {
-        out.push(HEX[(byte >> 4) as usize]);
-        out.push(HEX[(byte & 0x0f) as usize]);
-    }
-    String::from_utf8(out).unwrap_or_else(|_| String::new())
 }
 
 #[cfg(test)]
@@ -258,69 +156,13 @@ mod tests {
     }
 
     #[test]
-    fn lock_hash_scanner_reports_present_and_missing() {
-        assert_eq!(
-            scan_lock_hash([2u8; 32], |index| match index {
-                0 => Ok([1u8; 32]),
-                1 => Ok([2u8; 32]),
-                _ => Err(SysError::IndexOutOfBound),
-            }),
-            Ok(true)
-        );
-        assert_eq!(
-            scan_lock_hash([3u8; 32], |index| match index {
-                0 => Ok([1u8; 32]),
-                1 => Ok([2u8; 32]),
-                _ => Err(SysError::IndexOutOfBound),
-            }),
-            Ok(false)
-        );
-    }
-
-    #[test]
-    fn lock_hash_scanner_maps_unexpected_syscall_error() {
-        assert_eq!(
-            scan_lock_hash([2u8; 32], |_| Err(SysError::LengthNotEnough(32))),
-            Err(ScriptError::SyscallUnknown)
-        );
-    }
-
-    #[test]
-    fn type_hash_scanner_reports_present_missing_and_none_cells() {
-        assert_eq!(
-            scan_type_hash([2u8; 32], |index| match index {
-                0 => Ok(None),
-                1 => Ok(Some([2u8; 32])),
-                _ => Err(SysError::IndexOutOfBound),
-            }),
-            Ok(true)
-        );
-        assert_eq!(
-            scan_type_hash([3u8; 32], |index| match index {
-                0 => Ok(None),
-                1 => Ok(Some([2u8; 32])),
-                _ => Err(SysError::IndexOutOfBound),
-            }),
-            Ok(false)
-        );
-    }
-
-    #[test]
-    fn type_hash_scanner_maps_unexpected_syscall_error() {
-        assert_eq!(
-            scan_type_hash([2u8; 32], |_| Err(SysError::LengthNotEnough(32))),
-            Err(ScriptError::SyscallUnknown)
-        );
-    }
-
-    #[test]
     fn executable_authorities_require_a_script() {
         assert_eq!(
-            check_authority(&attr(AuthorityType::DynamicLinking)),
+            verify_proof(&attr(AuthorityType::DynamicLinking)),
             Err(ScriptError::InvalidAuthority)
         );
         assert_eq!(
-            check_authority(&attr(AuthorityType::Spawn)),
+            verify_proof(&attr(AuthorityType::Spawn)),
             Err(ScriptError::InvalidAuthority)
         );
     }
@@ -334,10 +176,7 @@ mod tests {
             script: Some(script),
         };
 
-        assert_eq!(
-            check_authority(&authority),
-            Err(ScriptError::InvalidAuthority)
-        );
+        assert_eq!(verify_proof(&authority), Err(ScriptError::InvalidAuthority));
     }
 
     #[test]
@@ -348,10 +187,7 @@ mod tests {
             script: None,
         };
 
-        assert_eq!(
-            check_authority(&authority),
-            Err(ScriptError::InvalidAuthority)
-        );
+        assert_eq!(verify_proof(&authority), Err(ScriptError::InvalidAuthority));
     }
 
     #[test]
@@ -363,10 +199,7 @@ mod tests {
             script: Some(script),
         };
 
-        assert_eq!(
-            check_authority(&authority),
-            Err(ScriptError::InvalidAuthority)
-        );
+        assert_eq!(verify_proof(&authority), Err(ScriptError::InvalidAuthority));
     }
 
     #[test]
@@ -379,67 +212,43 @@ mod tests {
             script: Some(script),
         };
 
-        assert_eq!(validate_authority_shape(&authority), Ok(()));
+        assert_eq!(authority.validate(), Ok(()));
     }
 
     #[test]
-    fn authority_verifier_reports_missing_authority() {
-        let mut verifier = AuthorityVerifier::with_checker(|_| Ok(true));
-
+    fn single_and_cached_checks_reject_missing_authority() {
+        let mut verifier = AuthorityVerifier::default();
+        assert_eq!(require_authority(None), Err(ScriptError::AuthorityMissing));
         assert_eq!(verifier.require(None), Err(ScriptError::AuthorityMissing));
     }
 
     #[test]
-    fn business_role_changes_select_only_the_input_controller() {
-        let signer = Some(valid_input_lock_authority([1; 32]));
-        let other = Some(valid_input_lock_authority([2; 32]));
-        let mut verifier = AuthorityVerifier::with_checker(|role| Ok(role.script_hash == [1; 32]));
-        for (admin, before, after, result) in [
-            (&signer, &None, &other, Ok(())),
-            (&other, &signer, &None, Err(ScriptError::AuthorityFailed)),
-            (&other, &signer, &other, Err(ScriptError::AuthorityFailed)),
-            (&None, &signer, &other, Ok(())),
-            (&None, &signer, &None, Ok(())),
-            (&None, &other, &signer, Err(ScriptError::AuthorityFailed)),
-            (&None, &None, &signer, Err(ScriptError::AuthorityMissing)),
-            (&None, &other, &other, Ok(())),
-        ] {
+    fn verifier_does_not_cache_errors() {
+        let invalid = attr(AuthorityType::Spawn);
+        let mut verifier = AuthorityVerifier::default();
+        for _ in 0..2 {
             assert_eq!(
-                verifier.require_role_changes(admin.as_ref(), &[(before, after)]),
-                result
+                verifier.require(Some(&invalid)),
+                Err(ScriptError::InvalidAuthority)
             );
         }
+        assert!(verifier.approved.is_empty());
     }
 
     #[test]
-    fn failed_admin_check_does_not_try_the_business_role() {
-        let admin = valid_input_lock_authority([1; 32]);
-        let current = Some(valid_input_lock_authority([2; 32]));
-        let mut verifier = AuthorityVerifier::with_checker(|role| {
-            assert_eq!(role.script_hash, [1; 32]);
-            Err(ScriptError::AuthorityFailed)
-        });
+    fn verifier_reuses_only_the_exact_approved_descriptor() {
+        // The host cannot run a lock syscall. Seed the cache with its result.
+        let role = valid_input_lock_authority([3; 32]);
+        let mut verifier = AuthorityVerifier {
+            approved: alloc::vec![role.clone()],
+        };
+        assert_eq!(verifier.require(Some(&role)), Ok(()));
+        let mut different = role;
+        different.authority_type = AuthorityType::Spawn;
         assert_eq!(
-            verifier.require_role_changes(Some(&admin), &[(&current, &None)]),
-            Err(ScriptError::AuthorityFailed)
+            verifier.require(Some(&different)),
+            Err(ScriptError::InvalidAuthority)
         );
-    }
-
-    #[test]
-    fn authority_verifier_caches_repeated_checks() {
-        use core::sync::atomic::{AtomicUsize, Ordering};
-
-        static CALLS: AtomicUsize = AtomicUsize::new(0);
-        CALLS.store(0, Ordering::SeqCst);
-
-        let authority = valid_input_lock_authority([3u8; 32]);
-        let mut verifier = AuthorityVerifier::with_checker(|_| {
-            CALLS.fetch_add(1, Ordering::SeqCst);
-            Ok(true)
-        });
-
-        assert_eq!(verifier.require(Some(&authority)), Ok(()));
-        assert_eq!(verifier.require(Some(&authority)), Ok(()));
-        assert_eq!(CALLS.load(Ordering::SeqCst), 1);
+        assert_eq!(verifier.approved.len(), 1);
     }
 }

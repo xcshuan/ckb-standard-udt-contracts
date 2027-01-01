@@ -10,9 +10,7 @@ mod entry;
 #[cfg(feature = "library")]
 mod error;
 #[cfg(feature = "library")]
-mod state;
-#[cfg(feature = "library")]
-mod update;
+mod lifecycle;
 
 #[cfg(feature = "library")]
 pub fn program_entry() -> i8 {

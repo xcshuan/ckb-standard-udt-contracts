@@ -2,6 +2,7 @@ use alloc::vec::Vec;
 use ckb_std::{
     ckb_constants::{CellField, Source},
     error::SysError,
+    high_level::{load_cell_lock_hash, load_cell_type_hash, load_script},
     syscalls,
 };
 use standard_udt_types::metadata::AccessListRange;
@@ -57,6 +58,52 @@ fn allowed_lock_prefix(prefix: &[u8; 49]) -> bool {
     code_hash.copy_from_slice(&prefix[16..48]);
     prefix[48] == ScriptHashType::Data2 as u8
         && is_allowed_always_success_lock_code_hash(&code_hash)
+}
+
+/// Token and list args contain a Meta hash. Meta scripts use a Type ID of the same size.
+pub fn load_hash_arg<E: From<SysError>>(invalid_args: E) -> Result<[u8; 32], E> {
+    let args = load_script()?.args().raw_data();
+    args.as_ref().try_into().map_err(|_| invalid_args)
+}
+
+pub fn has_bound_cells(
+    meta_type_hash: &[u8; 32],
+    code_hash: &[u8; 32],
+    sources: &[Source],
+) -> Result<bool, SysError> {
+    let expected = bound_type_hash(meta_type_hash, code_hash);
+    for &source in sources {
+        if has_type_hash(&expected, source)? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+pub fn has_input_lock_hash(hash: &[u8; 32]) -> Result<bool, SysError> {
+    let locks = (0..).map(|index| load_cell_lock_hash(index, Source::Input));
+    contains_hash(locks, *hash)
+}
+
+pub fn has_type_hash(hash: &[u8; 32], source: Source) -> Result<bool, SysError> {
+    let types = (0..).map(|index| load_cell_type_hash(index, source));
+    contains_hash(types, Some(*hash))
+}
+
+/// A missing type is a normal cell. Only IndexOutOfBound ends the scan.
+fn contains_hash<T: PartialEq>(
+    hashes: impl IntoIterator<Item = Result<T, SysError>>,
+    target: T,
+) -> Result<bool, SysError> {
+    for result in hashes {
+        match result {
+            Ok(hash) if hash == target => return Ok(true),
+            Ok(_) => continue,
+            Err(SysError::IndexOutOfBound) => break,
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(false)
 }
 
 pub fn bound_type_hash(meta_type_hash: &[u8; 32], code_hash: &[u8; 32]) -> [u8; 32] {
@@ -147,5 +194,43 @@ mod tests {
             let hash: [u8; 32] = different.calc_script_hash().unpack();
             assert_ne!(bound, hash);
         }
+    }
+
+    #[test]
+    fn lock_hash_scanner_stops_at_match_or_end_of_input() {
+        let locks = [
+            Ok([1; 32]),
+            Ok([2; 32]),
+            Err(SysError::IndexOutOfBound),
+            Err(SysError::Encoding),
+        ];
+        assert_eq!(contains_hash(locks, [2; 32]), Ok(true));
+        assert_eq!(contains_hash(locks, [3; 32]), Ok(false));
+    }
+
+    #[test]
+    fn lock_hash_scanner_preserves_unexpected_syscall_error() {
+        let error = SysError::LengthNotEnough(32);
+        assert_eq!(
+            contains_hash([Err(error), Ok([2; 32])], [2; 32]),
+            Err(error)
+        );
+        assert_eq!(contains_hash([Ok([2; 32]), Err(error)], [2; 32]), Ok(true));
+    }
+
+    #[test]
+    fn type_hash_scanner_skips_untyped_cells() {
+        let types = [Ok(None), Ok(Some([2; 32])), Err(SysError::IndexOutOfBound)];
+        assert_eq!(contains_hash(types, Some([2; 32])), Ok(true));
+        assert_eq!(contains_hash(types, Some([3; 32])), Ok(false));
+    }
+
+    #[test]
+    fn type_hash_scanner_preserves_unexpected_syscall_error() {
+        let error = SysError::LengthNotEnough(32);
+        assert_eq!(
+            contains_hash([Ok(None), Err(error)], Some([2; 32])),
+            Err(error)
+        );
     }
 }

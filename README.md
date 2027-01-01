@@ -431,10 +431,9 @@ DynamicLinking and Spawn authorities and extensions accept only Data (0),
 Type (1), Data1 (2) and Data2 (4). Metadata validation checks these bytes
 before storage. Verify code availability and behavior separately.
 
-Contracts use the shared `AuthorityVerifier` from `lib/script-utils` to perform
-authority checks. A validation path reuses one verifier so repeated authority
-requirements are cached instead of re-scanning cells or re-running executable
-authority code. Consuming a metadata or AccessList state cell requires an
+Single checks use `require_authority` from `lib/script-utils`. Each Meta
+update reuses one `AuthorityVerifier` to cache successful checks of identical
+authority descriptors. Consuming a metadata or AccessList state cell requires an
 applicable authority even for a no-op update. Transaction builders choose
 how to fund state cells and where to send released CKB. Review the amounts,
 recipient locks and fee before signing.

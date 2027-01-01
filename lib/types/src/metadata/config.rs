@@ -15,6 +15,24 @@ pub const MAX_METADATA_URI_BYTES: usize = 2048;
 pub const MAX_METADATA_EXTRA_DATA_BYTES: usize = 16 * 1024;
 pub const MAX_ACCESSLIST_ENTRIES: usize = 4096;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AccessMode {
+    Disabled,
+    Blacklist,
+    Whitelist,
+}
+
+impl AccessMode {
+    pub fn from_flags(flags: u8) -> Result<Self, Error> {
+        match (access_enabled(flags), whitelist_mode(flags)) {
+            (false, false) => Ok(Self::Disabled),
+            (true, false) => Ok(Self::Blacklist),
+            (true, true) => Ok(Self::Whitelist),
+            (false, true) => Err(Error::InvalidConfigFlags),
+        }
+    }
+}
+
 pub fn is_supply_tracked(config_flags: u8) -> bool {
     config_flags & CONFIG_SUPPLY_TRACKED != 0
 }
@@ -38,9 +56,7 @@ pub fn validate_sudt_config(config_flags: u8, current_supply: u128) -> Result<()
 
 pub fn validate_xudt_config(config_flags: u8, current_supply: u128) -> Result<(), Error> {
     validate_config_flags(config_flags, XUDT_ALLOWED_CONFIG_MASK)?;
-    if whitelist_mode(config_flags) && !access_enabled(config_flags) {
-        return Err(Error::InvalidConfigFlags);
-    }
+    AccessMode::from_flags(config_flags)?;
     validate_supply(config_flags, current_supply)
 }
 

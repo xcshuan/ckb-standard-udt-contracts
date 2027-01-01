@@ -40,11 +40,11 @@ fn access_list_lifecycle_ignores_unrelated_meta_dependency_data() {
 fn access_list_disabled_to_disabled_rejects_access_list_inputs_or_outputs() {
     let with_input =
         access_list_transition_tx(0, 0, true, vec![full_domain_shard(Vec::new())], Vec::new());
-    expect_tx_fail_with_code(&with_input.context, &with_input.tx, "error code 61");
+    expect_tx_fail_with_code(&with_input.context, &with_input.tx, 61);
 
     let with_output =
         access_list_transition_tx(0, 0, true, Vec::new(), vec![full_domain_shard(Vec::new())]);
-    expect_tx_fail_with_code(&with_output.context, &with_output.tx, "error code 61");
+    expect_tx_fail_with_code(&with_output.context, &with_output.tx, 61);
 }
 
 #[test]
@@ -56,7 +56,7 @@ fn access_list_whitelist_create_requires_full_domain_outputs() {
         Vec::new(),
         vec![custom_shard([0u8; 32], prefix_end(0x7f), Vec::new())],
     );
-    expect_tx_fail_with_code(&partial.context, &partial.tx, "error code 61");
+    expect_tx_fail_with_code(&partial.context, &partial.tx, 61);
 
     let full = access_list_transition_tx(
         0,
@@ -77,7 +77,7 @@ fn access_list_blacklist_create_requires_full_domain_outputs() {
         Vec::new(),
         vec![custom_shard([0u8; 32], prefix_end(0x7f), Vec::new())],
     );
-    expect_tx_fail_with_code(&partial.context, &partial.tx, "error code 61");
+    expect_tx_fail_with_code(&partial.context, &partial.tx, 61);
 
     let full = access_list_transition_tx(
         0,
@@ -99,7 +99,7 @@ fn access_list_whitelist_rejects_repeated_create_from_empty_inputs() {
         vec![full_domain_shard(Vec::new())],
     );
 
-    expect_tx_fail_with_code(&case.context, &case.tx, "error code 61");
+    expect_tx_fail_with_code(&case.context, &case.tx, 61);
 }
 
 #[test]
@@ -112,7 +112,7 @@ fn access_list_blacklist_rejects_repeated_create_from_empty_inputs() {
         vec![full_domain_shard(Vec::new())],
     );
 
-    expect_tx_fail_with_code(&case.context, &case.tx, "error code 61");
+    expect_tx_fail_with_code(&case.context, &case.tx, 61);
 }
 
 #[test]
@@ -124,7 +124,7 @@ fn access_list_active_destroy_requires_full_domain_inputs_and_empty_outputs() {
         vec![custom_shard([0u8; 32], prefix_end(0x7f), Vec::new())],
         Vec::new(),
     );
-    expect_tx_fail_with_code(&partial.context, &partial.tx, "error code 61");
+    expect_tx_fail_with_code(&partial.context, &partial.tx, 61);
 
     let with_output = access_list_transition_tx(
         CONFIG_ACCESS_ENABLED | CONFIG_ACCESS_WHITELIST,
@@ -133,7 +133,7 @@ fn access_list_active_destroy_requires_full_domain_inputs_and_empty_outputs() {
         vec![full_domain_shard(Vec::new())],
         vec![full_domain_shard(Vec::new())],
     );
-    expect_tx_fail_with_code(&with_output.context, &with_output.tx, "error code 61");
+    expect_tx_fail_with_code(&with_output.context, &with_output.tx, 61);
 
     let full_destroy = access_list_transition_tx(
         CONFIG_ACCESS_ENABLED | CONFIG_ACCESS_WHITELIST,
@@ -163,7 +163,7 @@ fn access_list_mode_replace_requires_full_domain_inputs_and_outputs_but_allows_e
         Vec::new(),
         vec![full_domain_shard(vec![entry(0x20)])],
     );
-    expect_tx_fail_with_code(&missing_input.context, &missing_input.tx, "error code 61");
+    expect_tx_fail_with_code(&missing_input.context, &missing_input.tx, 61);
 
     let full_replace = access_list_transition_tx(
         CONFIG_ACCESS_ENABLED,
@@ -204,6 +204,6 @@ fn list_transitions_reject_admin_without_access_even_with_full_coverage() {
     ] {
         // The cell lock proves admin, but only an extra input would prove Access.
         let case = access_list_transition_tx(before, after, false, shards(before), shards(after));
-        expect_tx_fail_with_code(&case.context, &case.tx, "error code 51");
+        expect_tx_fail_with_code(&case.context, &case.tx, 51);
     }
 }

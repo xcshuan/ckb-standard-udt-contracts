@@ -416,9 +416,10 @@ already passed the same type script's full checks when created. Every output
 is checked in full, including entry bounds, strict ordering and uniqueness.
 Keep this invariant when changing script identity or deployment policy.
 The lifecycle script retains only the combined interval for each side.
-For global transitions xudt-meta reads matching 80-byte headers and checks
-full coverage. xudt shares the header reader for CellDeps, permits gaps between
-proofs, and validates each queried shard on cache fill. The two-slot cache
+For global transitions, xudt-meta locates the required input or output by
+its exact type hash. Only access-list verifies full coverage. xudt shares
+the header reader for CellDeps, permits gaps between proofs, and validates
+each queried shard on cache fill. The two-slot cache
 retains immutable, verified bytes and searches the entry slice in place.
 
 Both Meta scripts and access-list check the first 49 bytes of the node's
@@ -454,11 +455,11 @@ Authority kinds:
 
 Contracts decide when an authority is required.
 
-Authority checks are performed through the shared `AuthorityVerifier`. A
-contract builds one verifier for a validation path and asks it for the
-authorities required by the fields that changed. The verifier caches repeated
-checks, so a multi-field update does not re-scan or re-execute the
-same authority descriptor unnecessarily.
+Single checks use `require_authority`. Each Meta update uses one
+`AuthorityVerifier` to cache proofs across fields. Both Meta scripts share
+the role selection rule in `contracts/meta_governance.rs`. Each script
+supplies its own list of roles and decides which business operations need
+additional proofs.
 
 Each changed field is checked against the input roles. A role assigned in
 the output cannot authorize that transaction. One descriptor can hold multiple roles.
