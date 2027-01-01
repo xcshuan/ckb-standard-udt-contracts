@@ -1,6 +1,6 @@
 # 合约变更与前端接入清单
 
-本次在 `dcd74a4` 基础上将 access-list 和 sudt 各自的 Meta 逻辑整理到单个文件。交易编码与授权规则不变，五份合约的代码哈希已更新。前端未改动。
+相对 `a72f3c2`，本次仅更新 `xudt-meta`。它确认绑定名单参与交易，由 `access-list` 统一校验分片、全域覆盖和名单操作授权。交易编码、授权规则和状态锁 args 策略不变。
 
 ## 一、部署版本和依赖
 
@@ -12,18 +12,18 @@
 | sudt-meta | `0x02242188370abff3020e5e74d6706c5eda42af2c425d3a8a03708f82084fdc14` | A[1] | sudt |
 | always_success | `0x3b521cc4b552f109d092d8cc468a8048acb53c5952dbe769d2b2f9cf6e47f7f1` | A[2] | 已有状态锁，独立校验 |
 | xudt | `0x5a5eceda8f2c5156bbc9372fe9606303f0deb0cc6d39dc949206ce3a1f3a747e` | B[0] | access-list |
-| xudt-meta | `0xfdaa8c1e10d056fa5c02925234b225777d8578f6c7a31b2d43d6b258104ff646` | B[1] | xudt、access-list |
+| xudt-meta | `0x6c55112ad722cbc5c0c803f39b58b4436ec924a17f003744bec6e5261d09ccd4` | B[1] | xudt、access-list |
 | access-list | `0x072017cfc26222980451e81884073d8c0949047c88d867741a4503182bcc1cd8` | B[2] | 无 |
 
 - A 为 `0x02efe8a5c5f978712e9e9060cb533d0913d8f38073c107a27132484e3e267de0`。
-- B 为 `0x6a8d12756fe8d2ef87c9e52625edbbd5da118b41c8a3eb4744e3325a18567db0`。
-- Meta 的 args 仍为 32 字节 Type ID，用第一笔输入及 Meta 输出索引计算。Token 与 AccessList 的 args 均为完整 Meta type script hash。状态输出锁用表中 always_success，测试中 args 为空。普通持有人用自己的锁。
+- B 为 `0x11bc52d442803c4a81a178ea3c30389dca8e45ec9a8d11296c267bb08974b0e8`。
+- Meta 的 args 仍为 32 字节 Type ID，用第一笔输入及 Meta 输出索引计算。Token 与 AccessList 的 args 均为完整 Meta type script hash。状态输出锁用表中 always_success，合约允许任意有效 args，测试中使用空 args。普通持有人用自己的锁。
 - 组装时按执行的脚本加入代码 CellDep、输入锁依赖、实际授权和扩展依赖。只读状态另加当前 Meta 或名单证明的 live CellDep。消费 Meta 或名单输入时需要相应 type 代码及状态锁代码。不可把测试插件或 debug 专用锁当作发布依赖。
 
 ### 版本选择
 
-- [ ] 在 `chain.ts`、构建脚本、部署清单和缓存中更新五个程序。用网络 genesis、Meta 的 hashType 和 codeHash 确定部署，核对每个 live outpoint、数据哈希和绑定参数。未知部署拒绝签名。
-- [ ] 本次沿用 `adbef00` 的 Meta 布局、权限和参数编码。两种 Meta 均按代码哈希选择规则。旧部署的 Data2 资产不会原地升级。不能依靠字段数、总长度或首偏移区分版本。
+- [ ] 相对 `a72f3c2` 仅需更新 `xudt-meta` 的程序哈希。若重新部署整组代码，须同步更新该组的所有 outpoint。用网络 genesis、Meta 的 hashType 和 codeHash 确定部署，核对每个 live outpoint、数据哈希和绑定参数。未知部署拒绝签名。
+- [ ] 本次沿用 `a72f3c2` 的 Meta 布局、权限和参数编码。两种 Meta 均按代码哈希选择规则。旧部署的 Data2 资产不会原地升级。不能依靠字段数、总长度或首偏移区分版本。
 - [ ] 新版单独固定提交与 SHA-256，部署前检查 `scripts/build-contracts.sh`、`scripts/setup.ts` 中的旧提交、摘要、代码哈希、扩展测试夹具和部署缓存。不要用旧部署验证新版。
 
 ## 二、Meta 编码和供应上限
@@ -89,12 +89,16 @@ const codecs = {
 | 两个 Meta | 30 / 31 / 32 | 数据无效 / 供应差额或算术错误 / 修改跟踪模式 |
 | 两个 Meta 和 access-list | 50 / 51 | 所需角色缺失 / 授权失败 |
 | access-list | 60 / 61 | 单片数据无效 / 分片集合或覆盖无效 |
-| xudt-meta | 60 / 61 | 缺少合法全域名单 / 模式切换混入同资产 token |
+| xudt-meta | 60 / 61 | 指定一侧缺少绑定名单 Cell / 模式切换混入同资产 token |
 | sudt、xudt | 41 / 42 / 43 | 缺少 Meta / 同一来源有多个匹配 Meta / tracked 增发缺少 Meta 输入 |
 | xudt | 45 | Meta 状态不匹配，暂停时转账或增发会触发 |
 | xudt | 60 / 61 | 证明数据或顺序错误、黑名单缺证明 / 访问被拒、白名单缺证明 |
 
 DynamicLinking、Spawn 的角色和扩展仅接受 `hash_type` 为 0、1、2、4（Data、Type、Data1、Data2）。其他值在 Meta 解码时返回 30，即使该角色本次无需执行。该检查不保证依赖可用或插件逻辑正确。签名前仍须核验目标代码和参数。
+
+创建即启用或后续启用时，`xudt-meta` 在输出中查找绑定名单。黑白切换、关闭或回收活跃 Meta 时，它在输入中查找。完整 Type Hash 必须匹配固定的 access-list 代码、Data2 和当前 Meta Type Hash 参数。仅提供 CellDep 无效。首次命中即停止查找，`access-list` 负责检查两侧分片和授权。Access 角色任免、暂停和 Meta 回收授权仍由 Meta 校验。
+
+缺少绑定名单时，Meta 返回 60。存在绑定分片但缺少全域覆盖、切换缺少替换输出或回收仍有残留时，名单脚本返回 61。若两个脚本都会失败，应结合失败的脚本组解释错误码。
 
 ### 单人使用与分权
 
@@ -145,35 +149,50 @@ const hash32 = (n: bigint) => "0x" + n.toString(16).padStart(64, "0")
 
 ## 四、实测规模与回收策略
 
+五份 release 合约总大小从 376,088 降至 371,272 字节。只有 `xudt-meta` 的二进制和代码哈希变化。
+
+| 合约 | a72f3c2 字节 | 新版字节 | 变化 |
+| --- | ---: | ---: | ---: |
+| sudt | 56,248 | 56,248 | 0 |
+| sudt-meta | 69,072 | 69,072 | 0 |
+| access-list | 76,816 | 76,816 | 0 |
+| xudt | 89,120 | 89,120 | 0 |
+| xudt-meta | 84,832 | 80,016 | −4,816（−5.68%） |
+
 下表为独立 OffCKB 0.5.1、CKB 0.208.0 的 **release 实签并确认** 数据，包含 secp256k1 账户签名和真实状态锁。字节数从签名交易序列化得到，cycles 从节点的 `get_transaction` 读取。257 片样本沿一条路径拆至 256 位，每片一条。4096 条样本单独测试，均匀分为两片再合并。
 
-使用同一份 `tests/offckb.cjs --compare-shards` 和同一创世配置分别启动两条临时链。旧版使用对照基线 adbef00，access-list 的 CKB data hash 为 0x5da2835a65cc12739f0fbcfe3169723c0b30e0766b80c248c0a221c5e6eca85e。新版为本页部署表版本。每轮 61 笔确认，39 笔按预期拒绝。表中各对交易的签名后长度一致，按标签对齐。变化率为（新版 − 旧版）÷ 旧版。
+使用同一份 `tests/offckb.cjs --compare-shards` 和同一创世配置分别启动两条临时链。旧版使用 `a72f3c2`，xudt-meta 的 CKB data hash 为 `0xfdaa8c1e10d056fa5c02925234b225777d8578f6c7a31b2d43d6b258104ff646`。新版为本页部署表版本。每轮 61 笔确认，39 笔按预期拒绝。表中各对交易的签名后长度一致，按标签对齐。变化率为（新版 − 旧版）÷ 旧版。
 
 | 操作 | 交易字节 | 旧版 cycles | 新版 cycles | 变化 |
 | --- | ---: | ---: | ---: | ---: |
-| 左侧拆至 17 位（共 18 片） | 4,930 | 1,933,807 | 1,879,164 | -2.83% |
-| 局部合并左侧 | 1,570 | 1,816,820 | 1,798,546 | -1.01% |
-| 合并根区间 | 942 | 1,736,948 | 1,724,942 | -0.69% |
-| 两份 CellDep 跨片转账 | 1,074 | 1,759,751 | 1,753,588 | -0.35% |
-| 跨片协议减供 | 1,512 | 1,921,260 | 1,831,958 | -4.65% |
-| 跨片再增发 | 1,512 | 1,882,797 | 1,844,175 | -2.05% |
-| 启用 257 片 | 74,476 | 8,839,534 | 6,462,132 | -26.90% |
-| 黑转白 257 片 | 85,784 | 13,848,582 | 9,720,080 | -29.81% |
-| 关闭 257 片 | 12,282 | 6,878,569 | 5,104,585 | -25.79% |
-| 回收零供应 Meta 和 257 片 | 11,960 | 5,295,197 | 4,833,694 | -8.72% |
-| 启用单片 4,096 条 | 132,300 | 2,574,120 | 2,520,853 | -2.07% |
-| 4,096 条无损拆分 | 132,160 | 2,400,061 | 2,391,265 | -0.37% |
-| 4,096 条无损合并 | 131,950 | 2,364,058 | 2,356,138 | -0.34% |
-| 关闭单片 4,096 条 | 1,018 | 1,919,649 | 1,849,081 | -3.68% |
-| 关闭 16 片共 40,960 条 | 1,678 | 2,189,738 | 2,020,575 | -7.73% |
+| 启用单片白名单 | 1,380 | 1,832,577 | 1,835,577 | +0.16% |
+| 关闭单片白名单 | 1,018 | 1,853,766 | 1,834,255 | -1.05% |
+| 拆分根区间 | 1,152 | 1,690,111 | 1,724,447 | +2.03% |
+| 左侧拆至 17 位（共 18 片） | 4,930 | 1,879,164 | 1,863,859 | -0.81% |
+| 局部合并左侧 | 1,570 | 1,798,546 | 1,813,743 | +0.84% |
+| 合并根区间 | 942 | 1,724,942 | 1,724,074 | -0.05% |
+| 两份 CellDep 跨片转账 | 1,074 | 1,753,588 | 1,753,516 | -0.004% |
+| 跨片协议减供 | 1,512 | 1,831,958 | 1,823,851 | -0.44% |
+| 跨片再增发 | 1,512 | 1,844,175 | 1,821,164 | -1.25% |
+| 创建零供应 Meta 并启用 257 片 | 74,432 | 6,410,896 | 4,858,154 | -24.22% |
+| 启用 257 片 | 74,476 | 6,462,132 | 4,889,106 | -24.34% |
+| 黑转白 257 片 | 85,784 | 9,720,080 | 6,646,155 | -31.62% |
+| 关闭 257 片 | 12,282 | 5,104,585 | 3,534,931 | -30.75% |
+| 回收零供应 Meta 和 257 片 | 11,960 | 4,833,694 | 3,263,038 | -32.49% |
+| 启用单片 4,096 条 | 132,300 | 2,520,853 | 2,496,095 | -0.98% |
+| 4,096 条无损拆分 | 132,160 | 2,391,265 | 2,371,451 | -0.83% |
+| 4,096 条无损合并 | 131,950 | 2,356,138 | 2,366,619 | +0.44% |
+| 关闭单片 4,096 条 | 1,018 | 1,849,081 | 1,833,981 | -0.82% |
+| 启用 16 个空片 | 5,038 | 2,077,537 | 1,968,688 | -5.24% |
+| 关闭 16 片共 40,960 条 | 1,678 | 2,020,575 | 1,947,407 | -3.62% |
 
-40,960 条样本先启用 16 个空片，分 8 笔写入，每片 2,560 条，再全域关闭。末笔减少 169,163 cycles。两版均只按头部检查已有的分片输入，输出仍须完整校验。
+40,960 条样本先启用 16 个空片，分 8 笔写入，每片 2,560 条，再全域关闭。末笔减少 73,168 cycles。新版省去 Meta 对所有匹配分片的重复读取和区间拼接，分片越多，节省越明显。
 
-整笔交易包含锁、签名、Meta 和脚本版本变化。每个场景取单次实测值，签名和交易哈希随发布版本改变，小幅波动不能单独归因于某个函数。
+每个场景取一笔实签交易的总 cycles。局部拆合使用 Meta CellDep，不执行 xudt-meta。版本变化会改变交易哈希与签名，单次测量无法将这些波动归因于某个函数。
 
-[调试测试](../tests/src/tests/access_list/scale.rs) 采用 ckb-testtool 的 debug 锁和模拟输入，不含真实签名和节点交易池检查。17、64、257 片模式切换分别为 6,199 / 21,709 / 85,399 字节，4,367,609 / 11,802,509 / 42,194,735 cycles。16 个输入各 2560 条的关闭测试覆盖 40,960 条，交易 1,293 字节，debug cycles 从 3,451,849 降至 2,487,898。不得用 debug 成本预测 release 费用。
+[调试测试](../tests/src/tests/access_list/scale.rs) 采用 ckb-testtool 的 debug 锁和模拟输入，不含真实签名和节点交易池检查。17、64、257 片模式切换分别为 6,199 / 21,709 / 85,399 字节，3,102,449 / 7,534,999 / 25,751,711 cycles。16 个输入各 2560 条的关闭测试覆盖 40,960 条，交易 1,293 字节，debug cycles 为 1,943,089。不得用 debug 成本预测 release 费用。
 
-**内存与交易大小**。每片原始数据为 `80 + 32 × 条目数` 字节，满片 131,152 字节。密集输入测试的条目总量 1,310,720 字节超过 access-list 配置的 1,258,306 字节动态堆。access-list 对输入只读 80 字节头部，检查结构、总长、数量和区间，16 片共读取 1,280 字节头部。输入已在创建时通过同一 Data2 脚本的输出检查。每个新输出都要全量校验条目在范围内、严格升序且唯一。两侧仍检查顺序、相邻性和覆盖范围。xudt-meta 也只读匹配分片头部。xudt 保留与证明片数成比例的索引、两片缓存及 64 个锁一批的查证逻辑。以上是缓冲区分析与工作负载实测，未采集分配器峰值。
+**内存与交易大小**。每片原始数据为 `80 + 32 × 条目数` 字节，满片 131,152 字节。密集输入测试的条目总量 1,310,720 字节超过 access-list 配置的 1,258,306 字节动态堆。access-list 对输入只读 80 字节头部，检查结构、总长、数量和区间，16 片共读取 1,280 字节头部。输入已在创建时通过同一 Data2 脚本的输出检查。每个新输出都要全量校验条目在范围内、严格升序且唯一。两侧仍检查顺序、相邻性和覆盖范围。xudt-meta 只查找绑定的类型哈希，不读取分片数据。xudt 保留与证明片数成比例的索引、两片缓存及 64 个锁一批的查证逻辑。以上是缓冲区分析与工作负载实测，未采集分配器峰值。
 
 **操作限制**。257 片是已验证的样本规模。深度 256 不限制全域总片数。输入引用 outpoint，输出需要携带全部数据，例如 257 个满片光输出数据就有 33,706,064 字节。签名、脚本组、容量和其他依赖还会产生开销。不能保证任意名单都能在一笔交易切换或关闭。
 
@@ -197,7 +216,7 @@ make clippy
 cargo clippy --locked --workspace --all-targets
 ```
 
-格式检查通过。共享库分别通过 21、23 项，集成测试 247 项在默认并发和单线程下均通过。`dl-allow` 测试插件的 `udt_validate` 已声明为 `unsafe extern "C"` 并记录调用方应保证的指针条件。全仓 Clippy 和全部目标检查均通过，包含 `dl-allow`，仍有生成绑定和测试代码等警告。
+格式检查通过。共享库分别通过 21、23 项，集成测试 251 项在默认并发和单线程下均通过。`dl-allow` 测试插件的 `udt_validate` 已声明为 `unsafe extern "C"` 并记录调用方应保证的指针条件。全仓 Clippy 和全部目标检查均通过，包含 `dl-allow`，仍有生成绑定和测试代码等警告。
 
 本次在固定镜像 `docker.io/cryptape/llvm-n-rust@sha256:bafaf76d4f342a69b8691c08e77a330b7740631f3d1d9c9bee4ead521b29ee55` 上执行 `./scripts/reproducible_build_docker --update`。构建后核对五份程序的摘要。另一干净目录使用相同基线、工作区源文件和生成的校验文件独立执行 `./scripts/reproducible_build_docker`，五项均 OK，两次产物逐字节相同。复验时只运行后者，保留待核验的 checksums.txt。脚本仍需 Rust 和 Cargo 依赖源。
 
@@ -209,11 +228,13 @@ cargo clippy --locked --workspace --all-targets
 node tests/offckb.cjs
 ```
 
-复测对照表时，在两个独立目录中分别放入旧版和新版的五份 release 文件及各自的 checksums.txt，两边使用本次测试脚本，依次执行 `node tests/offckb.cjs --compare-shards`。此模式仅执行两版共用的测试，跳过额外角色交接、混合增发和零数量清理用例。对比每个标签的交易字节与 cycles。新版本还须运行上面的完整测试。
+复测对照表时，在两个独立目录中分别放入旧版和新版的五份 release 文件及各自的 checksums.txt，两边使用本次测试脚本，依次执行 `node tests/offckb.cjs --compare-shards`。此模式仅执行两版共用的测试，跳过新增名单拒绝场景、额外角色交接、混合增发和零数量清理用例。对比每个标签的交易字节与 cycles。新版本还须运行上面的完整测试。
 
 测试用 OffCKB 内置 devnet 模板、创世配置和测试账户，直接启动缓存的 CKB，使用 `build/offckb-*` 新目录及本机 19141/19142/19143 端口。仅在新副本开启 IntegrationTest RPC 出块，校验创世块、发布文件及锁哈希，再部署并读取 live cell。结束后停止专用节点。无需启动或重置原 OffCKB 链。
 
-新版完整测试共 80 笔交易确认，52 笔按预期拒绝。两种资产均完成单方交接、撤下和恢复 Mint、交回 Admin、再发行。非管理员放弃 Admin 均被拒绝（51）。两种 Meta 均拒绝不支持的可执行 Admin 脚本类型，xUDT 同样拒绝无效扩展（30）。白名单缺证明（61）和逆序（60）各拒绝一次。
+旧版完整测试确认 80 笔，按预期拒绝 52 笔。新版确认 80 笔，按预期拒绝 56 笔。新增四项分别是无绑定名单启用（60）、覆盖不完整（61）、切换时缺少替换分片（61）和仅凭 Admin 代替 Bob 初始化名单（51）。
+
+两种资产均完成单方交接、撤下和恢复 Mint、交回 Admin、再发行。非管理员放弃 Admin 均被拒绝（51）。两种 Meta 均拒绝不支持的可执行 Admin 脚本类型，xUDT 同样拒绝无效扩展（30）。白名单缺证明（61）和逆序（60）各拒绝一次。
 
 sUDT 放弃 Admin 后可以继续增发，原 Mint 成功转交，新 Mint 成功放弃，旧 Mint 无权再操作（51），补设 Admin 和恢复空缺 Mint 均失败（50）。xUDT 暂停后放弃 Admin，补设 Admin 和恢复流通均失败（50），原 Access 仍可关闭名单，持有人仍可全部销毁。另一个零供应 xUDT 从创建起无 Admin，由 Access 启用并关闭名单，回收 Meta 失败（50）。
 
@@ -227,35 +248,35 @@ xUDT 名单与暂停验证中 Alice 持有 Admin 和 Mint，Bob 持有 Access。
 
 **新版对照测试**
 
-- cross-shard transfer `0x18885e2b330d8f92ef04b2513a03a2570952d2faeef0818b490e3389cea316f6`
-- merge left only `0x80a63ba27acef54e35873cda6458bb623ef91565a28231e749711c807363d704`
-- merge root `0x92fa62fa030f8e1c0a338729517d3ad8ec44a6dd8dd96e377a5b5fdaea0abb2c`
-- disable whitelist `0x17a5fa9ca92d931288da6f15b10e36b3ad2ccfa6e9166a437e118d6e42e4f6a0`
-- switch 257 `0x7aed890181b8ab851d549bd59243228563effbcbcf054bf805ac5fd5f4e94ca1`
-- destroy with 257 `0xe40d8c96328663a0a5aab4bbc3a9d06d1164316ff227c498ffff86cd17d33251`
-- disable 40960 entries `0x23911149ae8e0dbf6b7618e6abfb8c84a756daa7341a5c47c3093afb1d255189`
+- cross-shard transfer `0x3497678c1f6624fa05a503fa99767d3ddb2f135a59cd7a3f51e77def3ca02562`
+- merge left only `0xdb408017e41bfad571175f80254ae55ae3298fd2f24973fe810f95c297fd8575`
+- merge root `0xf2e686ba53cfda36af1a2b696136df7a3b01afb68b2dbf32cb21c4a4f0533686`
+- disable whitelist `0x52b8d45ff553bf4b5579c904d42da75733545b99bf4d2d56f3d2cff1df93a3dd`
+- switch 257 `0x99aa854d62a2f396f694cca3f943c83e20348a2b4f9a3e2d5943d528b1d1bd28`
+- destroy with 257 `0x9cc7c84a6f52139fda6ecc8a8daa9109a16fe6f3ec2da31ded34339bd7223048`
+- disable 40960 entries `0xf2754b2be029d755c06f3ed60caac0bf243f9dcebd9db287908d0766be74f412`
 
 **新版完整测试**
 
-- sudt rotate to Bob `0xbf0917d02886a5898d1b903debab4096a8dac2825af9877705373f0010bf0281`
-- sudt renounce admin `0x8c15c05f4fbbb1fead8a60a5cbcb3fbbb81122e76607192deb3d21b2656ee3a8`
-- sudt remint 10 `0xbc395dc068e15be2f646e30fcb533cc0ac25bfebefef7d1395020007eb0f5c89`
-- sudt mint transfer `0x0a14e481cf4153a4421c5729c72ef3aad4d518f13b00742f53c6ba6d90996cd7`
-- sudt mint resign `0xffe3778d2ed3e2af4f02b257fa581ab520fca881d8d7e1609d025ca0b211e62c`
-- xudt rotate to Bob `0x33d00f2564d464fc3d208f2009e5ccc00f9ac1e79f9daf0262bc07babbe52643`
-- xudt restore mint `0xf24ff606a38e35d007033bff916c2449a2a1d122c73747fa081ef57a49dcae54`
-- admin pause `0x77b47ce4a90d795a31647fad6440a9cceed5ba693344466f925d3e1318e22603`
-- restore access `0xb0c3e277df628ede380793138455813a76fc20059adaba62ea9d164c85932356`
-- admin resume without access `0x55cc2e1258db0dc65ae56e0f9a7ae9407ea7695bd2b37cd46762669fb51f91b9`
-- renounce while paused `0x760f2a7c5f980ed3a8c58412e80e5d3471059dfed6057e6e7fa11e1ca51964d9`
-- retained access disables list `0x1555896d979e3b901e65d30b05915b1ab274874ec83b213df7077b9d2ffae06c`
-- create active list without admin `0xf90593f96c4a2598621461dd0df8fd55a4bdca7e83ba18a01cc4cddd426bb859`
-- access transfer `0xa97fbe2183a54bdd5ba96947c6c23559adf24263930d3f1c818422d158dbc518`
-- new access enables `0xd8836f5b8b9a7d0fc4738b8a02ba559d7c40b52d7b64e282c14418b22ba4a13d`
-- mint and access resign together `0xf5f5958ed8ba6508fefc01a27612995368bfdcefca34724ed7e80e895d213b27`
-- outgoing editor transfers and edits `0x88de63fa93bc9c017a0408ae2b342ee7752adf7dac68408b0c8c74c85515ba40`
-- new editor edits `0x30b4ce6789c14e0abb35b7218a6729610b25a29e2309ee362952637f9b439540`
-- editor resigns `0xf4c058494b510f88177355cb710c8e09d73ea0007e9244f5251fe9bff9036c8f`
-- pure mint to Bob `0x3401b07c726e8dae363d37d79a51997059277f06c4b1e81c81f198a44c4b3243`
-- reclaim before zero cleanup `0x19299154382a62be37e03ab1e3fc0b9807ac07a2c73ba5477530e85136966c14`
-- zero cleanup after meta reclamation `0xece9d5e0090cdd65c6de2152aa0a700efd9560f76407c8eab58f8cfb93772ed5`
+- sudt rotate to Bob `0x6af19745c56736af514da9263d50561c835adda6b6da1b27a639ea30e4bd7305`
+- sudt renounce admin `0xb535f8759f94ffacb529e8431ed4032f490b4336b547bbf2c8d580ed1c6a3b5f`
+- sudt remint 10 `0x558b1cf1e356bb447fcc149de17f3f27144ae29b2e42afb4727676dffe350be0`
+- sudt mint transfer `0x1d761bdbb12f6204af574e6e803bea77c7f4d308660d02a71b88ea64d2550c59`
+- sudt mint resign `0x1b082c643cc30b663b5a771e175464fb53acb2611b3ebb35b6cb28180e2eceea`
+- xudt rotate to Bob `0xd6bd9192573eaa0ad9cba3858f56f521c981fcdf45aa417f1a86c893f61f38b8`
+- xudt restore mint `0x726190f8a92ec441ddf6564a8231b1d7fce449a57e61d116d20dd7ab806bf2f1`
+- admin pause `0xa87e2528f9da85de2de27e45a3068bfafc728f28e136ec102ae6e9e4533e7bb0`
+- restore access `0xa0909cb6fd6f200ba7064513b9295515a56d3c8ad0e82bc4164e5548afbced30`
+- admin resume without access `0x201415c7c50c532d742325f88f265a6c0329deb3260384a03add5c2cfa54311b`
+- renounce while paused `0x213b9ffb51c6c5355409ee6aae80d17695955118e23e4357166f4f769514d8c8`
+- retained access disables list `0xb8cfec2cfa2065a8575286534b6dcc525b1347ce5dcb4948dc2db5ce51489e80`
+- create active list without admin `0x56249e11b0ebaed949427a1eb3af59f0653a13b0ae00adf60a9c92c4baaaa815`
+- access transfer `0xea6ea1ae15ed86a6eeae8db712ecc80034d0bc72a200b9318dda6ec6404cc147`
+- new access enables `0x91288faae979af440eedf7a152dcce3f745a03e0a6a376d56abd549e08279c9c`
+- mint and access resign together `0x9671d6d050a06ddb8da57a78d1ad835bacc4defa442451882e64943c75defd2e`
+- outgoing editor transfers and edits `0xc2a876f50ea7b6fe65dfb7b658d595332d3fa5d5c6a98063a6be3c2d44d7b3dd`
+- new editor edits `0x98d8f6f1293189f17ad070066bb3edae87f968eb482b6aa0bdd03858f5e5ab16`
+- editor resigns `0x92cde577a1f6f691275bcb283bfb4dad8f7f2be1635cc2eb15dc9e768b35a0ca`
+- pure mint to Bob `0x40ce06a70462ef7a867c96631b56de49b5c4a07fcaed7dbb02c226a9c5593f5d`
+- reclaim before zero cleanup `0x8d48e39c283717e4eddd1e3a3c81c90def64320b92a212b8c26c6caf920efd2a`
+- zero cleanup after meta reclamation `0x10d3346e7fe7edd25dcae21e904a4ee4b23ddec055585de8e2c55d9981a32314`

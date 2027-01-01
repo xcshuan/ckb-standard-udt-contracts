@@ -281,6 +281,38 @@ fn xudt_access_rotation_and_enable_use_input_access() {
 }
 
 #[test]
+fn admin_replacing_access_cannot_use_the_new_role_to_enable() {
+    for old in [None, Some(input_lock_authority([43; 32]))] {
+        let code = if old.is_some() {
+            "error code 51"
+        } else {
+            "error code 50"
+        };
+        let case = update_meta_tx(|context, lock, meta| {
+            let admin = input_lock_authority(lock.script_hash);
+            let data = |flags, access| {
+                crate::test_helpers::with_xudt_admin(
+                    xudt_meta_data(flags, 0, None, None, access, vec![]),
+                    Some(admin.clone()),
+                )
+            };
+            let list = access_list_script(context, meta.script_hash);
+            (
+                data(0, old),
+                data(CONFIG_ACCESS_ENABLED, Some(admin.clone())),
+                vec![ExtraCell::Output {
+                    lock: lock.script.clone(),
+                    type_script: list.script.clone(),
+                    data: full_domain_shard(),
+                    cell_dep: list,
+                }],
+            )
+        });
+        expect_tx_fail_with_code(&case.context, &case.tx, code);
+    }
+}
+
+#[test]
 fn xudt_admin_can_pause_and_resume_but_cannot_enable_lists() {
     for (before, after, admin, allowed) in [
         (0, CONFIG_PAUSED, false, false),

@@ -1,17 +1,16 @@
 use crate::{
     constants::XUDT_CODE_HASH,
     error::Error,
-    state::{
-        access_enabled, has_bound_access_list_outputs, has_bound_xudt_cells,
-        has_bound_xudt_outputs, has_full_domain_access_list_inputs,
-        has_full_domain_access_list_outputs, is_supply_tracked, whitelist_mode,
-    },
+    state::{has_bound_xudt_cells, has_bound_xudt_outputs, require_access_list},
 };
+use ckb_std::ckb_constants::Source;
 use standard_udt_script_utils::{
     authority::AuthorityVerifier, error::ScriptError, supply::apply_supply_delta,
     token::transaction_token_changes,
 };
-use standard_udt_types::metadata::{XudtMeta, paused};
+use standard_udt_types::metadata::{
+    XudtMeta, access_enabled, is_supply_tracked, paused, whitelist_mode,
+};
 
 pub fn validate_update(
     input: &XudtMeta,
@@ -76,15 +75,7 @@ pub fn validate_update(
             .map_err(Error::from_authority)?;
     }
 
-    validate_access_mode_transition(
-        input,
-        output,
-        meta_type_hash,
-        tracked_presence,
-        &mut verifier,
-    )?;
-
-    Ok(())
+    validate_access_mode_transition(input, output, meta_type_hash, tracked_presence)
 }
 
 pub fn validate_destroy(input: &XudtMeta, meta_type_hash: &[u8; 32]) -> Result<(), Error> {
@@ -97,13 +88,7 @@ pub fn validate_destroy(input: &XudtMeta, meta_type_hash: &[u8; 32]) -> Result<(
     }
 
     if access_enabled(input.config_flags) {
-        if !has_full_domain_access_list_inputs(meta_type_hash)? {
-            return Err(Error::AccessListRequired);
-        }
-
-        if has_bound_access_list_outputs(meta_type_hash)? {
-            return Err(Error::AccessListRequired);
-        }
+        require_access_list(meta_type_hash, Source::Input)?;
     }
 
     let mut verifier = AuthorityVerifier::new();
@@ -143,7 +128,6 @@ fn validate_access_mode_transition(
     output: &XudtMeta,
     meta_type_hash: &[u8; 32],
     tracked_presence: Option<bool>,
-    verifier: &mut AuthorityVerifier,
 ) -> Result<(), Error> {
     let input_enabled = access_enabled(input.config_flags);
     let output_enabled = access_enabled(output.config_flags);
@@ -154,11 +138,6 @@ fn validate_access_mode_transition(
         return Ok(());
     }
 
-    // A combined pause and list change must also satisfy the input Access role.
-    verifier
-        .require(input.access_authority.as_ref())
-        .map_err(Error::from_authority)?;
-
     let has_tokens = match tracked_presence {
         Some(present) => present,
         None => has_bound_xudt_cells(meta_type_hash)?,
@@ -167,33 +146,13 @@ fn validate_access_mode_transition(
         return Err(Error::AccessModeTokenCells);
     }
 
-    match (
-        input_enabled,
-        input_whitelist,
-        output_enabled,
-        output_whitelist,
-    ) {
-        (false, false, true, false) | (false, false, true, true) => {
-            if !has_full_domain_access_list_outputs(meta_type_hash)? {
-                return Err(Error::AccessListRequired);
-            }
-        }
-        (true, false, false, false) | (true, true, false, false) => {
-            if !has_full_domain_access_list_inputs(meta_type_hash)? {
-                return Err(Error::AccessListRequired);
-            }
-        }
-        (true, false, true, true) | (true, true, true, false) => {
-            if !has_full_domain_access_list_inputs(meta_type_hash)?
-                || !has_full_domain_access_list_outputs(meta_type_hash)?
-            {
-                return Err(Error::AccessListRequired);
-            }
-        }
-        _ => {}
-    }
-
-    Ok(())
+    // Enabling creates shards. Switching modes or disabling consumes them.
+    let source = if input_enabled {
+        Source::Input
+    } else {
+        Source::Output
+    };
+    require_access_list(meta_type_hash, source)
 }
 
 fn supply_mode_changed(input_flags: u8, output_flags: u8) -> bool {

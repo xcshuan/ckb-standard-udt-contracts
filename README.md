@@ -101,14 +101,15 @@ It validates:
 - pause-state changes;
 - access authority changes;
 - extension list changes;
-- role checks for governance, supply, display fields and access;
-- full-domain AccessList requirements when enabling, disabling, or replacing
-  access mode.
-- full-domain AccessList input and empty bound AccessList output requirements
-  when destroying active-access metadata.
+- role checks for governance, supply and display fields;
+- a bound AccessList output on initial activation or later enablement;
+- a bound AccessList input on mode replacement, disablement or reclamation
+  of active metadata.
 
-It does not validate individual transfer access proofs. Those are handled by
-`xudt` and `access-list`.
+The first matching type hash ensures that `access-list` runs. That script
+checks the complete shard group and authorizes the list operation. Changing
+the Access role itself still requires authorization in `xudt-meta`.
+The `xudt` script verifies individual transfer proofs.
 
 ### `xudt`
 

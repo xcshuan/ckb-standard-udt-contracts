@@ -51,6 +51,7 @@ Authority 是 Meta 内的可选字段。使用 InputLock 时，一个地址就�
 - 全局暂停仅影响当前 Meta 绑定的 xUDT。Admin 可直接暂停或恢复，Access 缺失、已被撤销或名单处于启用状态都不影响这项操作。只改暂停位无需移动分片，原有名单继续保留。
 - Access 管名单启停、黑白切换、条目及拆合，不能切换全局暂停位。名单内容仍能影响所有持有人的转账资格，例如空白名单会阻止普通转账。恢复全局流通后仍执行名单策略。
 - Admin 可在暂停的同时撤销或替换 Access。若还改变名单模式，则必须同时满足输入 Admin 和输入 Access。只有合法回收 Meta 时，Admin 才能一并回收活跃分片。
+- `xudt-meta` 校验角色任免，并在创建即启用或后续启用时要求绑定的名单输出，在切换、关闭或回收活跃 Meta 时要求绑定的名单输入。`access-list` 校验全域和操作授权。创建看输出 Access，后续变更名单看输入 Access，回收 Meta 看输入 Admin。同笔任命的新 Access 不能替代原 Access 授权。
 
 xUDT 持有人可单独回收零数量 Cell，即使 Meta 已回收。此时同组不能有输出。零进零出且保留零数量输出仍按转账检查。名单模式切换仍禁止出现同资产的输入或输出，包括零数量 Cell。
 
@@ -60,4 +61,4 @@ xUDT 持有人可单独回收零数量 Cell，即使 Meta 已回收。此时同�
 
 状态锁使用允许的 always-success。满足链上容量规则后，交易构造者可自行安排状态容量、找零和手续费。预览应分别展示 Meta 和分片的输入输出容量、释放的 CKB、接收锁和手续费。普通业务操作员有能力影响所消费状态 Cell 的剩余容量。合约不指定释放容量的接收方。
 
-实现见 [sUDT Meta](../contracts/sudt-meta/src/update.rs)、[xUDT Meta](../contracts/xudt-meta/src/update.rs)、[创建检查](../contracts/xudt-meta/src/state/token.rs)、[名单授权](../contracts/access-list/src/entry.rs) 和[验证器](../lib/script-utils/src/authority.rs)。[独立链测试](../tests/offckb.cjs) 分别用两个账户验证转交、拒绝越权、撤销和恢复 Mint、Admin 全局暂停和恢复、Access 名单操作及双向越权拒绝，还覆盖放弃 Admin、保留业务角色、无 Admin 创建活跃名单、各角色自行交接和放弃、空缺不可恢复及回收受限。
+实现见 [sUDT Meta](../contracts/sudt-meta/src/update.rs)、[xUDT Meta](../contracts/xudt-meta/src/update.rs)、[创建检查](../contracts/xudt-meta/src/state.rs)、[名单授权](../contracts/access-list/src/entry.rs) 和[验证器](../lib/script-utils/src/authority.rs)。[独立链测试](../tests/offckb.cjs) 分别用两个账户验证转交、拒绝越权、撤销和恢复 Mint、Admin 全局暂停和恢复、Access 名单操作及双向越权拒绝，还覆盖放弃 Admin、保留业务角色、无 Admin 创建活跃名单、各角色自行交接和放弃、空缺不可恢复及回收受限。

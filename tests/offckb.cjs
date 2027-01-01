@@ -502,7 +502,12 @@ async function run() {
       state = cells[0]
       live = cells.slice(1, 1 + parts.length)
     }
+    if (!compareShards) {
+      await mode('enable without bound list', 3, [], bob, 60)
+      await mode('enable with incomplete coverage', 3, sparse.slice(1), bob, 61)
+    }
     await mode('enable 257', 3, sparse)
+    if (!compareShards) await mode('switch without replacement', 7, [], bob, 61)
     await mode('admin cannot switch', 7, sparse, alice, 51)
     await mode('switch 257', 7, sparse)
     await mode('disable 257', 1, [])
@@ -556,6 +561,14 @@ async function run() {
     await send('paused holder destruction', tx)
 
     // A distinct zero-supply asset can reclaim both metadata and its active list.
+    if (!compareShards) {
+      tx = await make(alice)
+      meta = script(name + '-meta', ccc.hashTypeId(tx.inputs[0], 0))
+      list = script('access-list', meta.hash())
+      addMeta(tx, 0n, 3)
+      tx.addOutput({ lock, type: list }, whole)
+      await send('admin cannot create active list for Bob', tx, 51, alice)
+    }
     tx = await make(bob)
     meta = script(name + '-meta', ccc.hashTypeId(tx.inputs[0], 0))
     list = script('access-list', meta.hash())

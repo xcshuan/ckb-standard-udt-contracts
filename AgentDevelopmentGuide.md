@@ -402,8 +402,14 @@ interpretation time:
 - whitelist requires membership proof;
 - blacklist requires non-membership proof.
 
-Access-mode transitions belong to `xudt-meta`. Keep its independent
-full-domain checks. For subsequent mints, test both input and output holders
+For access-mode changes, `xudt-meta` excludes same-token cells and requires
+an exact bound AccessList type hash. Require an output on initial activation
+or enablement and an input on switch, disablement or active reclamation.
+Stop at the first match. Keep shard validation and list authorization in
+`access-list` and Access role changes in `xudt-meta`. Test missing groups,
+unrelated scripts and incomplete partitions separately.
+
+For subsequent mints, test both input and output holders
 alongside pure mint and initial issuance. Token scripts must consult matching
 Meta inputs before CellDeps. Only a local shard edit with neither Meta input
 nor Meta output uses the Meta dependency as its authority source.

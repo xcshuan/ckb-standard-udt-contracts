@@ -206,7 +206,7 @@ available without holder access.
 | Tracked supply value | `sudt-meta`, `xudt-meta` | tracked updates must match token deltas |
 | xUDT pause mode | `xudt-meta` configures, `xudt` enforces | extensions receive operation context |
 | xUDT access mode | `xudt-meta` configures, `xudt` enforces | `access-list` validates shards |
-| AccessList shard lifecycle | `access-list` | `xudt` and `xudt-meta` scan required shards |
+| AccessList shard lifecycle | `access-list` | `xudt-meta` requires a bound group and `xudt` reads CellDep proofs |
 | Extension list governance | `xudt-meta` | `xudt` executes configured extensions |
 | Authority execution mechanics | `lib/script-utils` helper | contracts decide when authority is required |
 
@@ -378,10 +378,17 @@ CellDep proof shards must be ordered by range and non-overlapping; xUDT builds
 a lightweight `{start, end, dep_index}` index and loads full shard entries only
 for shards covering checked holder locks.
 
-The full-domain checks in `xudt-meta` confirm that the transaction presents a
-global AccessList replacement or removal when the access-mode semantics change.
+The two scripts enforce these rules together. A list group only runs when a
+matching type script appears in inputs or outputs. `xudt-meta` requires the
+first matching output on initial activation or enablement, or a matching input
+on replacement, disablement or active reclamation. It compares the complete
+type hash built from the pinned AccessList code hash, Data2 and the current
+Meta type hash as args. A CellDep or a list for a different asset cannot count.
 
-The detailed shard consistency rules still belong to `access-list`.
+`access-list` checks both sides of that group, including full coverage and
+absence of residual outputs on removal. It verifies output Access on creation,
+input Access on mode changes and input Admin on reclamation. `xudt-meta`
+still authorizes role assignments, pause changes and metadata reclamation.
 
 ## AccessList Shard Lifecycle
 

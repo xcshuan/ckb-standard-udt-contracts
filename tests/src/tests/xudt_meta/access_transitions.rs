@@ -20,11 +20,7 @@ fn xudt_meta_blacklist_to_whitelist_requires_full_domain_inputs_and_outputs() {
         true,
         false,
     );
-    expect_tx_fail_with_any_code(
-        &missing_output.context,
-        &missing_output.tx,
-        &["error code 60", "error code 61"],
-    );
+    expect_tx_fail_with_code(&missing_output.context, &missing_output.tx, "error code 61");
 
     let full_replace = access_mode_transition_tx(
         CONFIG_ACCESS_ENABLED,
@@ -55,11 +51,7 @@ fn xudt_meta_whitelist_to_blacklist_requires_full_domain_inputs_and_outputs() {
         true,
         false,
     );
-    expect_tx_fail_with_any_code(
-        &missing_output.context,
-        &missing_output.tx,
-        &["error code 60", "error code 61"],
-    );
+    expect_tx_fail_with_code(&missing_output.context, &missing_output.tx, "error code 61");
 
     let full_replace = access_mode_transition_tx(
         CONFIG_ACCESS_ENABLED | CONFIG_ACCESS_WHITELIST,
@@ -122,11 +114,7 @@ fn xudt_meta_active_transition_rejects_partial_access_list_domain() {
         )
     });
 
-    expect_tx_fail_with_any_code(
-        &partial_input.context,
-        &partial_input.tx,
-        &["error code 60", "error code 61"],
-    );
+    expect_tx_fail_with_code(&partial_input.context, &partial_input.tx, "error code 61");
 }
 
 #[test]
@@ -428,6 +416,6 @@ fn xudt_meta_destroy_rejects_access_list_outputs() {
         },
     );
 
-    // Both xudt-meta (60) and access-list (61) reject leftover shards.
-    expect_tx_fail_with_any_code(&case.context, &case.tx, &["error code 60", "error code 61"]);
+    // The input schedules access-list, which rejects the leftover output.
+    expect_tx_fail_with_code(&case.context, &case.tx, "error code 61");
 }
